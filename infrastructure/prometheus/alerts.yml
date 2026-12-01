@@ -1,23 +1,62 @@
 groups:
-  - name: medicitas
-    rules:
-      - alert: ScrapeTargetDown
-        expr: up == 0
-        for: 1m
-        labels: {severity: critical}
-        annotations: {summary: "Target {{ $labels.instance }} no responde"}
-      - alert: DatabaseDown
-        expr: pg_up == 0
-        for: 1m
-        labels: {severity: critical}
-        annotations: {summary: "PostgreSQL no responde"}
-      - alert: ApiHighErrorRate
-        expr: sum by(service) (rate(http_server_requests_seconds_count{job="spring",status=~"5..",uri!~"/actuator.*"}[5m])) / clamp_min(sum by(service) (rate(http_server_requests_seconds_count{job="spring",uri!~"/actuator.*"}[5m])), 0.001) > 0.05
-        for: 5m
-        labels: {severity: warning}
-        annotations: {summary: "Errores HTTP 5xx superiores al 5%"}
-      - alert: NotificationOutboxBacklog
-        expr: medicitas_outbox_due > 0
-        for: 10m
-        labels: {severity: warning}
-        annotations: {summary: "Eventos de notificación pendientes durante más de 10 minutos"}
+- name: medicitas
+  rules:
+  - alert: ScrapeTargetDown
+    expr: up == 0
+    for: 1m
+    labels:
+      severity: critical
+    annotations:
+      summary: Target {{ $labels.instance }} no responde
+  - alert: DatabaseDown
+    expr: pg_up == 0
+    for: 1m
+    labels:
+      severity: critical
+    annotations:
+      summary: PostgreSQL no responde
+  - alert: ApiHighErrorRate
+    expr: sum by(service) (rate(http_server_requests_seconds_count{job="spring",status=~"5..",uri!~"/actuator.*"}[5m]))
+      / clamp_min(sum by(service) (rate(http_server_requests_seconds_count{job="spring",uri!~"/actuator.*"}[5m])),
+      0.001) > 0.05
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: Errores HTTP 5xx superiores al 5%
+  - alert: NotificationOutboxBacklog
+    expr: medicitas_outbox_due > 0
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: "Eventos de notificaci\xF3n pendientes durante m\xE1s de 10 minutos"
+  - alert: AppointmentOutboxBacklog
+    expr: medicitas_appointment_outbox_pending > 0
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: "Eventos de citas pendientes durante m\xE1s de 10 minutos"
+  - alert: MessagesInDeadLetterQueue
+    expr: sum by(queue)(rabbitmq_detailed_queue_messages{queue=~"medicitas.*[.]dlq"})
+      > 0
+    for: 1m
+    labels:
+      severity: warning
+    annotations:
+      summary: Mensajes no procesados en {{ $labels.queue }}
+  - alert: ReportingSnapshotErrors
+    expr: sum(increase(medicitas_reporting_snapshot_errors_total[5m])) > 0
+    for: 1m
+    labels:
+      severity: warning
+    annotations:
+      summary: Fallo al consultar datos de Core desde Reporting
+  - alert: ReportingCircuitOpen
+    expr: medicitas_reporting_core_circuit_state == 1
+    for: 30s
+    labels:
+      severity: warning
+    annotations:
+      summary: Circuito Reporting-Core abierto

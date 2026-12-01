@@ -4,34 +4,34 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Value;
-import org.slf4j.LoggerFactory;
-import java.util.UUID;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 @Service
 @Profile("broker-consumer")
 public class DispatchHandler {
- private final JdbcTemplate jdbc;
- private final boolean fail;
- private final int maxAttempts, retryMinutes;
- public DispatchHandler(JdbcTemplate jdbc, @Value("${messaging.simulate-failure:false}") boolean fail,
- @Value("${messaging.max-attempts:3}") int maxAttempts, @Value("${messaging.retry-minutes:10}") int retryMinutes) {
- if(maxAttempts<1 || maxAttempts>100 || retryMinutes<1) throw new IllegalArgumentException("Configuracion de reintentos invalida");
- this.jdbc=jdbc; this.fail=fail; this.maxAttempts=maxAttempts; this.retryMinutes=retryMinutes;
- }
- @Transactional public boolean dispatch(long id,int attempt) {
- var rows=jdbc.queryForList("SELECT n.type,n.channel,a.status AS appointment_status FROM notification n JOIN appointment a ON a.id=n.appointment_id WHERE n.id=? AND n.attempts=? AND n.status='PENDING' AND n.scheduled_for<=now() FOR UPDATE OF n",id,attempt);
- if(rows.isEmpty()) return false;
- var row=rows.getFirst();
- if(!"CANCELLATION".equals(row.get("type")) && !"BOOKED".equals(row.get("appointment_status"))) {
- jdbc.update("UPDATE notification SET status='CANCELLED' WHERE id=?",id); return true;
- }
- if(fail) {
- jdbc.update("UPDATE notification SET attempts=attempts+1,error_detail='Falla simulada del proveedor',status=CASE WHEN attempts+1>=? THEN 'FAILED' ELSE 'PENDING' END,scheduled_for=CASE WHEN attempts+1>=? THEN scheduled_for ELSE now()+make_interval(mins => ?) END WHERE id=?",maxAttempts,maxAttempts,retryMinutes,id);
- LoggerFactory.getLogger(getClass()).warn("Fallo simulado notificationId={} intento={}",id,attempt+1);
- } else {
- String provider="SIM-"+UUID.randomUUID().toString().substring(0,8).toUpperCase(java.util.Locale.ROOT);
- jdbc.update("UPDATE notification SET status='SENT',attempts=attempts+1,sent_at=now(),provider_message_id=?,error_detail=NULL WHERE id=?",provider,id);
- LoggerFactory.getLogger(getClass()).info("Notificacion simulada id={} canal={}",id,row.get("channel"));
- }
- return true;
- }
+    private final JdbcTemplate jdbc;
+    private final boolean fail;
+    private final int maxAttempts,retryMinutes;
+    private final URI endpoint;
+    private final String token;
+    private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+    public DispatchHandler(JdbcTemplate jdbc,@Value("${messaging.simulate-failure:false}") boolean fail,@Value("${messaging.max-attempts:3}") int maxAttempts,@Value("${messaging.retry-minutes:10}") int retryMinutes,@Value("${internal.notification.url}") String url,@Value("${internal.notification.token}") String token) {
+        if(maxAttempts<1 || maxAttempts>100 || retryMinutes<1 || retryMinutes>1440 || token.length()<32) throw new IllegalArgumentException("Configuracion de notificaciones invalida");
+        this.jdbc=jdbc;this.fail=fail;this.maxAttempts=maxAttempts;this.retryMinutes=retryMinutes;this.endpoint=URI.create(url);this.token=token;
+    }
+    @Transactional(rollbackFor=Exception.class) public String dispatch(long eventId,long id,int attempt) throws Exception {
+        // Claim by unique event ID; rollback on transient HTTP failure, ACK only after commit.
+        int claimed=jdbc.update("INSERT INTO dispatch_receipt(event_id,notification_id,attempt,result) VALUES (?,?,?,'processing') ON CONFLICT DO NOTHING",eventId,id,attempt);
+        if(claimed==0) return "duplicate";
+        String body="{\"eventId\":"+eventId+",\"notificationId\":"+id+",\"attempt\":"+attempt+",\"simulatedFailure\":"+fail+",\"maxAttempts\":"+maxAttempts+",\"retryMinutes\":"+retryMinutes+"}";
+        var request=HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10)).header("Content-Type","application/json").header("X-Internal-Token",token);
+        TraceContext.headers().forEach((key,value)->request.header(key,value.toString()));
+        var response=client.send(request.POST(HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString());
+        if(response.statusCode()!=200 || !java.util.Set.of("sent","failed","retry","cancelled","ignored").contains(response.body())) throw new IllegalStateException("Respuesta interna no valida: "+response.statusCode());
+        jdbc.update("UPDATE dispatch_receipt SET result=?,completed_at=now() WHERE event_id=?",response.body(),eventId);
+        return response.body();
+    }
 }

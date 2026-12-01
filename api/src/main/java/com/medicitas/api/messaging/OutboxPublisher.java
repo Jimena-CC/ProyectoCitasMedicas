@@ -29,19 +29,21 @@ public class OutboxPublisher {
             AtomicBoolean returned = new AtomicBoolean();
             ch.addReturnListener((ReturnListener) (code, text, exchange, key, props, body) -> returned.set(true));
             tx.executeWithoutResult(status -> {
-                var rows = jdbc.queryForList("SELECT id, notification_id, attempt FROM notification_outbox WHERE published_at IS NULL AND available_at <= now() ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED");
+                var rows = jdbc.queryForList("SELECT id, notification_id, attempt, traceparent FROM notification_outbox WHERE published_at IS NULL AND available_at <= now() ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED");
                 for (var row : rows) {
                     long id = ((Number)row.get("id")).longValue();
                     String body = "{\"eventId\":" + id + ",\"eventVersion\":1,\"notificationId\":" + row.get("notification_id") + ",\"attempt\":" + row.get("attempt") + "}";
-                    try {
+                    var parent = TraceContext.extract((String) row.get("traceparent"));
+                    var span = io.opentelemetry.api.GlobalOpenTelemetry.getTracer("medicitas.outbox").spanBuilder("notification.outbox.publish").setParent(parent).startSpan();
+                    try (var scope = span.makeCurrent()) {
                         returned.set(false);
                         ch.basicPublish(BrokerConnection.EXCHANGE, BrokerConnection.KEY, true,
-                            new AMQP.BasicProperties.Builder().deliveryMode(2).contentType("application/json").messageId(Long.toString(id)).build(), body.getBytes(StandardCharsets.UTF_8));
+                            new AMQP.BasicProperties.Builder().deliveryMode(2).contentType("application/json").messageId(Long.toString(id)).headers(TraceContext.headers()).build(), body.getBytes(StandardCharsets.UTF_8));
                         ch.waitForConfirmsOrDie(3000);
                         if (returned.get()) throw new IllegalStateException("Evento sin ruta");
                         jdbc.update("UPDATE notification_outbox SET published_at=now() WHERE id=?", id);
                         metrics.counter("medicitas.outbox.published").increment();
-                    } catch (Exception e) { throw new IllegalStateException("Publicación no confirmada", e); }
+                    } catch (Exception e) { span.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR); throw new IllegalStateException("Publicación no confirmada", e); } finally { span.end(); }
                 }
             });
         } catch (Exception e) {

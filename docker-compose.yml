@@ -24,6 +24,8 @@ services:
       options:
         max-size: 10m
         max-file: '3'
+    security_opt:
+    - no-new-privileges:true
   api-service:
     restart: unless-stopped
     image: medicitas-api:dev
@@ -61,6 +63,8 @@ services:
       OTEL_TRACES_SAMPLER_ARG: ${OTEL_SAMPLE_RATE:-1.0}
       OTEL_INSTRUMENTATION_COMMON_DB_STATEMENT_SANITIZER_ENABLED: 'true'
       OTEL_INSTRUMENTATION_MESSAGING_EXPERIMENTAL_RECEIVE_TELEMETRY_ENABLED: 'true'
+      INTERNAL_NOTIFICATION_TOKEN: ${INTERNAL_NOTIFICATION_TOKEN:?Define INTERNAL_NOTIFICATION_TOKEN
+        en .env}
     depends_on:
       postgres-db:
         condition: service_healthy
@@ -87,27 +91,18 @@ services:
       options:
         max-size: 10m
         max-file: '3'
+    security_opt:
+    - no-new-privileges:true
   reporting-service:
     restart: unless-stopped
-    image: medicitas-api:dev
+    image: medicitas-reporting:dev
     environment:
-      SPRING_PROFILES_ACTIVE: postgres,compose
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-db:5432/${POSTGRES_DB:-citas_medicas_db}
-      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en
-        .env}
-      SECURITY_JWT_SECRET: ${SECURITY_JWT_SECRET:?Define SECURITY_JWT_SECRET en .env}
-      SECURITY_JWT_EXPIRATION_MINUTES: ${SECURITY_JWT_EXPIRATION_MINUTES:-480}
-      SECURITY_CORS_ALLOWED_ORIGINS: ${SECURITY_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000}
-      SECURITY_AUDIT_TRUST_FORWARDED_FOR: 'true'
+      SPRING_DATASOURCE_URL: jdbc:postgresql://reporting-db:5432/reporting
+      SPRING_DATASOURCE_USERNAME: reporting
+      SPRING_DATASOURCE_PASSWORD: ${REPORTING_DB_PASSWORD:?Define REPORTING_DB_PASSWORD
+        en .env}
       MANAGEMENT_SERVER_PORT: '8082'
-      CLINIC_SERVICE_ROLE: reporting
-      CLINIC_REPORTS_ENABLED: 'true'
-      CLINIC_MESSAGING_JOB_ENABLED: 'false'
-      CLINIC_DEMO_DATA: 'false'
       SPRING_APPLICATION_NAME: medicitas-reporting
-      SPRING_FLYWAY_ENABLED: 'false'
-      SPRING_DATASOURCE_HIKARI_READ_ONLY: 'true'
       JAVA_TOOL_OPTIONS: ${OTEL_JAVA_TOOL_OPTIONS:--javaagent:/app/opentelemetry-javaagent.jar}
       OTEL_SERVICE_NAME: medicitas-reporting
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
@@ -119,14 +114,20 @@ services:
       OTEL_TRACES_SAMPLER_ARG: ${OTEL_SAMPLE_RATE:-1.0}
       OTEL_INSTRUMENTATION_COMMON_DB_STATEMENT_SANITIZER_ENABLED: 'true'
       OTEL_INSTRUMENTATION_MESSAGING_EXPERIMENTAL_RECEIVE_TELEMETRY_ENABLED: 'true'
+      REPORTING_CORE_URL: http://api-service:8080
+      BROKER_USERNAME: ${RABBITMQ_USER:-medicitas}
+      BROKER_PASSWORD: ${RABBITMQ_PASSWORD:?Define RABBITMQ_PASSWORD en .env}
     depends_on:
       api-service:
+        condition: service_healthy
+      reporting-db:
         condition: service_healthy
     healthcheck: *id001
     networks:
     - app
-    - data
     - monitor
+    - reporting-data
+    - messaging
     labels:
       medicitas.logs: 'true'
     mem_limit: 1024m
@@ -136,7 +137,9 @@ services:
         max-size: 10m
         max-file: '3'
     build:
-      context: ./api
+      context: ./services/reporting-service
+    security_opt:
+    - no-new-privileges:true
   web-frontend:
     restart: unless-stopped
     build:
@@ -151,6 +154,8 @@ services:
       options:
         max-size: 10m
         max-file: '3'
+    security_opt:
+    - no-new-privileges:true
   gateway:
     restart: unless-stopped
     image: nginx:1.28-alpine
@@ -175,6 +180,8 @@ services:
       options:
         max-size: 10m
         max-file: '3'
+    security_opt:
+    - no-new-privileges:true
   adminer:
     restart: unless-stopped
     image: adminer:4.8.1
@@ -225,6 +232,8 @@ services:
         en .env}
       GF_USERS_ALLOW_SIGN_UP: 'false'
       GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_SECURITY_DISABLE_GRAVATAR: 'true'
     volumes:
     - grafana_data:/var/lib/grafana
     - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -335,10 +344,10 @@ services:
     restart: unless-stopped
     image: medicitas-notification:dev
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-db:5432/${POSTGRES_DB:-citas_medicas_db}
-      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en
-        .env}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://notification-db:5432/notifications
+      SPRING_DATASOURCE_USERNAME: notifications
+      SPRING_DATASOURCE_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Define NOTIFICATION_DB_PASSWORD
+        en .env}
       SPRING_APPLICATION_NAME: medicitas-notification
       BROKER_USERNAME: ${RABBITMQ_USER:-medicitas}
       BROKER_PASSWORD: ${RABBITMQ_PASSWORD:?Define RABBITMQ_PASSWORD en .env}
@@ -357,8 +366,13 @@ services:
       OTEL_TRACES_SAMPLER_ARG: ${OTEL_SAMPLE_RATE:-1.0}
       OTEL_INSTRUMENTATION_COMMON_DB_STATEMENT_SANITIZER_ENABLED: 'true'
       OTEL_INSTRUMENTATION_MESSAGING_EXPERIMENTAL_RECEIVE_TELEMETRY_ENABLED: 'true'
+      INTERNAL_NOTIFICATION_TOKEN: ${INTERNAL_NOTIFICATION_TOKEN:?Define INTERNAL_NOTIFICATION_TOKEN
+        en .env}
+      INTERNAL_NOTIFICATION_URL: http://api-service:8080/internal/v1/notifications/outcome
     depends_on:
       api-service:
+        condition: service_healthy
+      notification-db:
         condition: service_healthy
     healthcheck:
       test:
@@ -371,7 +385,7 @@ services:
       start_period: 60s
       retries: 12
     networks:
-    - data
+    - notification-data
     - monitor
     - messaging
     labels:
@@ -384,6 +398,8 @@ services:
         max-file: '3'
     build:
       context: ./services/notification-service
+    security_opt:
+    - no-new-privileges:true
   rabbitmq:
     image: rabbitmq:4.1-management
     restart: unless-stopped
@@ -426,11 +442,104 @@ services:
       options:
         max-size: 10m
         max-file: '3'
+  notification-db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: notifications
+      POSTGRES_USER: notifications
+      POSTGRES_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Define NOTIFICATION_DB_PASSWORD
+        en .env}
+    volumes:
+    - notification_data:/var/lib/postgresql/data
+    networks:
+    - notification-data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U notifications -d notifications
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+  reporting-db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reporting
+      POSTGRES_USER: reporting
+      POSTGRES_PASSWORD: ${REPORTING_DB_PASSWORD:?Define REPORTING_DB_PASSWORD en
+        .env}
+    volumes:
+    - reporting_data:/var/lib/postgresql/data
+    networks:
+    - reporting-data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U reporting -d reporting
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+  notification-postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_URI: notification-db:5432/notifications?sslmode=disable
+      DATA_SOURCE_USER: notifications
+      DATA_SOURCE_PASS: ${NOTIFICATION_DB_PASSWORD:?Define NOTIFICATION_DB_PASSWORD
+        en .env}
+    networks:
+    - notification-data
+    - monitor
+    depends_on:
+      notification-db:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  reporting-postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_URI: reporting-db:5432/reporting?sslmode=disable
+      DATA_SOURCE_USER: reporting
+      DATA_SOURCE_PASS: ${REPORTING_DB_PASSWORD:?Define REPORTING_DB_PASSWORD en .env}
+    networks:
+    - reporting-data
+    - monitor
+    depends_on:
+      reporting-db:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
 networks:
   app: {}
   data: {}
   monitor: {}
   messaging: {}
+  notification-data:
+    internal: true
+  reporting-data:
+    internal: true
 volumes:
   postgres_data: null
   prometheus_data: null
@@ -440,3 +549,5 @@ volumes:
   alertmanager_data: null
   rabbitmq_data: null
   tempo_data: null
+  notification_data: null
+  reporting_data: null

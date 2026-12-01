@@ -100,6 +100,9 @@ public class SecurityConfig {
                     }
                     if ("core".equals(serviceRole)) {
                         requests.requestMatchers("/api/v1/admin/reports/**").denyAll();
+                        requests.requestMatchers(HttpMethod.POST, "/internal/v1/notifications/outcome").permitAll();
+                        requests.requestMatchers(HttpMethod.GET, "/internal/v1/reporting/snapshot").hasRole(UserRole.ADMIN.name());
+                        requests.requestMatchers("/internal/**").denyAll();
                     }
                     requests.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(PUBLIC_PATHS).permitAll()

@@ -87,3 +87,5 @@ desktop/src/main/resources/application-local.properties
 *.sql.bak
 *.dump
 data-pg/
+/backups/
+/secrets/
