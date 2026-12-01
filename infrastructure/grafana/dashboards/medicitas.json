@@ -1,10 +1,14 @@
 {
   "uid": "medicitas-dev",
   "title": "MediCitas | SOA · Observabilidad",
-  "tags": ["medicitas", "soa", "development"],
+  "tags": [
+    "medicitas",
+    "soa",
+    "development"
+  ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "15s",
   "time": {
     "from": "now-30m",
@@ -110,7 +114,9 @@
       "options": {
         "colorMode": "background",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "values": false
         },
         "textMode": "value_and_name",
@@ -183,7 +189,9 @@
       "options": {
         "colorMode": "background",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "values": false
         },
         "textMode": "value_and_name",
@@ -192,7 +200,7 @@
     },
     {
       "id": 3,
-      "title": "PostgreSQL",
+      "title": "PostgreSQL · todas las BD",
       "type": "stat",
       "gridPos": {
         "x": 8,
@@ -256,7 +264,9 @@
       "options": {
         "colorMode": "background",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "values": false
         },
         "textMode": "value_and_name",
@@ -329,7 +339,9 @@
       "options": {
         "colorMode": "background",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "values": false
         },
         "textMode": "value_and_name",
@@ -364,7 +376,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "round(sum(increase(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\"}[$__range])))",
+          "expr": "round(sum(increase(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\"}[$__range])))",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -374,7 +386,9 @@
       "options": {
         "colorMode": "value",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "values": false
         },
         "textMode": "value_and_name",
@@ -427,7 +441,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\",status=~\"5..\"}[5m])) / (sum(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\"}[5m])) > 0)",
+          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\",status=~\"5..\"}[5m])) or on() vector(0)) / (sum(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\"}[5m])) > 0)",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -437,7 +451,9 @@
       "options": {
         "colorMode": "background",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "values": false
         },
         "textMode": "value_and_name",
@@ -529,7 +545,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sort_desc(round(sum by(service,status)(increase(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\"}[$__range]))))",
+          "expr": "sort_desc(round(sum by(service,status)(increase(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\"}[$__range]))))",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -595,7 +611,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by(service,status)(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\"}[5m]))",
+          "expr": "sum by(service,status)(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\"}[5m]))",
           "legendFormat": "{{service}} · {{status}}"
         }
       ]
@@ -628,7 +644,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5,sum by(service,le)(rate(http_server_requests_seconds_bucket{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\"}[5m])))",
+          "expr": "histogram_quantile(0.5,sum by(service,le)(rate(http_server_requests_seconds_bucket{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\"}[5m])))",
           "legendFormat": "{{service}} · p50"
         },
         {
@@ -637,7 +653,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95,sum by(service,le)(rate(http_server_requests_seconds_bucket{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\"}[5m])))",
+          "expr": "histogram_quantile(0.95,sum by(service,le)(rate(http_server_requests_seconds_bucket{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\"}[5m])))",
           "legendFormat": "{{service}} · p95"
         },
         {
@@ -646,7 +662,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99,sum by(service,le)(rate(http_server_requests_seconds_bucket{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\"}[5m])))",
+          "expr": "histogram_quantile(0.99,sum by(service,le)(rate(http_server_requests_seconds_bucket{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\"}[5m])))",
           "legendFormat": "{{service}} · p99"
         }
       ]
@@ -679,7 +695,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by(service)(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\",status=~\"4..\"}[5m])) / (sum by(service)(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\"}[5m])) > 0)",
+          "expr": "sum by(service)(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\",status=~\"4..\"}[5m])) / (sum by(service)(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\"}[5m])) > 0)",
           "legendFormat": "{{service}} · 4xx"
         },
         {
@@ -688,7 +704,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by(service)(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\",status=~\"5..\"}[5m])) / (sum by(service)(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\"}[5m])) > 0)",
+          "expr": "sum by(service)(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\",status=~\"5..\"}[5m])) / (sum by(service)(rate(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\"}[5m])) > 0)",
           "legendFormat": "{{service}} · 5xx"
         }
       ]
@@ -721,7 +737,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk(10,round(sum by(service,method,uri)(increase(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\"}[$__range]))))",
+          "expr": "topk(10,round(sum by(service,method,uri)(increase(http_server_requests_seconds_count{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\"}[$__range]))))",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -789,7 +805,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "topk(10,histogram_quantile(0.95,sum by(service,method,uri,le)(rate(http_server_requests_seconds_bucket{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*\"}[5m]))))",
+          "expr": "topk(10,histogram_quantile(0.95,sum by(service,method,uri,le)(rate(http_server_requests_seconds_bucket{job=\"spring\",service=~\"$service\",uri!~\"/actuator.*|/internal.*\"}[5m]))))",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -974,8 +990,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(pg_stat_database_numbackends)",
-          "legendFormat": "Conexiones"
+          "expr": "sum by(database_service)(pg_stat_database_numbackends)",
+          "legendFormat": "{{database_service}}"
         }
       ]
     },
@@ -1008,7 +1024,7 @@
             "uid": "prometheus"
           },
           "expr": "pg_database_size_bytes",
-          "legendFormat": "{{datname}}"
+          "legendFormat": "{{database_service}} · {{datname}}"
         }
       ]
     },
@@ -1107,7 +1123,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "{service=~\"api-service|reporting-service\"} |= \"ERROR\"",
+          "expr": "{service=~\"api-service|reporting-service|notification-service\"} |= \"ERROR\"",
           "legendFormat": ""
         },
         {
@@ -1154,7 +1170,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "{service=~\"api-service|reporting-service|gateway\"} |= ${search:doublequote}",
+          "expr": "{service=~\"api-service|reporting-service|notification-service|gateway\"} |= ${search:doublequote}",
           "legendFormat": ""
         }
       ],
@@ -1162,6 +1178,393 @@
         "showTime": true,
         "sortOrder": "Descending",
         "enableLogDetails": true
+      }
+    },
+    {
+      "id": 22,
+      "title": "Notification · scrape",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 66,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "CAÍDO",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "OK",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(up{job=\"spring\",service=\"notification\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "background",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 23,
+      "title": "BD · core",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 66,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "CAÍDO",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "OK",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(pg_up{database_service=\"core\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "background",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 24,
+      "title": "BD · reporting",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 66,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "CAÍDO",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "OK",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(pg_up{database_service=\"reporting\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "background",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 25,
+      "title": "BD · notification",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 66,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "CAÍDO",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "OK",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(pg_up{database_service=\"notification\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "background",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 26,
+      "title": "Contratos internos HTTP · solicitudes/s",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 70,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(uri,status)(rate(http_server_requests_seconds_count{job=\"spring\",service=\"core\",uri=~\"/internal.*\"}[5m]))",
+          "legendFormat": "{{uri}} · {{status}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 27,
+      "title": "Reporting · instantáneas actualizadas / errores",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 70,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(medicitas_reporting_snapshot_success_total[5m]))",
+          "legendFormat": "Actualizadas/s",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(medicitas_reporting_snapshot_errors_total[5m]))",
+          "legendFormat": "Errores/s",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
       }
     }
   ]

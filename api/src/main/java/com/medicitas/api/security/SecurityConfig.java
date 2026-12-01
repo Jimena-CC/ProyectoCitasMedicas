@@ -89,6 +89,10 @@ public class SecurityConfig {
                 .logout(logout -> logout.disable())
                 .authorizeHttpRequests(requests -> {
                     requests.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll();
+                    if ("notification".equals(serviceRole)) {
+                        requests.anyRequest().denyAll();
+                        return;
+                    }
                     if ("reporting".equals(serviceRole)) {
                         requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/reports/**").hasRole(UserRole.ADMIN.name())
                                 .anyRequest().denyAll();
@@ -96,6 +100,9 @@ public class SecurityConfig {
                     }
                     if ("core".equals(serviceRole)) {
                         requests.requestMatchers("/api/v1/admin/reports/**").denyAll();
+                        requests.requestMatchers(HttpMethod.POST, "/internal/v1/notifications/outcome").permitAll();
+                        requests.requestMatchers(HttpMethod.GET, "/internal/v1/reporting/snapshot").hasRole(UserRole.ADMIN.name());
+                        requests.requestMatchers("/internal/**").denyAll();
                     }
                     requests.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(PUBLIC_PATHS).permitAll()

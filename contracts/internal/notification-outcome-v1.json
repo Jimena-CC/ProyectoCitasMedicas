@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Notification outcome v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "notificationId",
+    "attempt",
+    "simulatedFailure",
+    "maxAttempts",
+    "retryMinutes"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "notificationId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "simulatedFailure": {
+      "type": "boolean"
+    },
+    "maxAttempts": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "retryMinutes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1440
+    }
+  }
+}

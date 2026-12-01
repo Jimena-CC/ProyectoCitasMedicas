@@ -38,6 +38,8 @@ for attempt in range(30):
 expect('/', 200)
 expect('/login', 200)
 expect('/actuator/prometheus', 404)
+expect('/internal/v1/reporting/snapshot', 404)
+expect('/internal/v1/notifications/outcome', 404, method='POST', payload={})
 h, _ = expect('/api/v1/locations', 200)
 assert h.get('X-MediCitas-Service') == 'core'
 assert h.get('X-Request-ID'), 'Falta correlación HTTP'
@@ -53,13 +55,22 @@ expect(path, 401)
 expect(path, 403, token=front)
 h, _ = expect(path, 200, token=token)
 assert h.get('X-MediCitas-Service') == 'reporting'
+for endpoint in ('no-show-rate', 'occupancy'):
+    expect(f'/api/v1/admin/reports/{endpoint}?from={since}&to={today}', 200, token=token)
+for format in ('csv','xlsx'):
+    headers, data = expect(f'/api/v1/admin/reports/export?report=appointments&from={since}&to={today}&format={format}', 200, token=token)
+    assert data and headers.get('Content-Disposition'), 'Falta archivo exportado'
+    if format == 'xlsx': assert data[:2] == b'PK', 'Excel inválido' 
 for attempt in range(30):
     try:
         _, body = expect('/api/v1/query?query=up%7Bjob%3D%22spring%22%7D', 200, origin=prom)
         targets = json.loads(body)['data']['result']
-        assert {x['metric']['service'] for x in targets if x['value'][1] == '1'} == {'core', 'reporting'}, 'Ambos servicios deben estar UP'
+        assert {x['metric']['service'] for x in targets if x['value'][1] == '1'} == {'core', 'reporting', 'notification'}, 'Los tres servicios Java deben estar UP'
+        _, body = expect('/api/v1/query?query=pg_up', 200, origin=prom)
+        dbs = json.loads(body)['data']['result']
+        assert {x['metric'].get('database_service') for x in dbs if x['value'][1] == '1'} == {'core','reporting','notification'}, 'Las tres bases deben estar UP'
         break
     except (URLError, AssertionError):
         if attempt == 29: raise
         time.sleep(2)
-print('OK: SPA, API, JWT, roles, reportes, correlación y métricas de ambos servicios.')
+print('OK: SPA, JWT, roles, reportes, exportaciones, endpoints internos protegidos y métricas de 3 servicios + 3 bases.')
