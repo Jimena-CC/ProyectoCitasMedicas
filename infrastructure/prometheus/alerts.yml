@@ -16,3 +16,8 @@ groups:
         for: 5m
         labels: {severity: warning}
         annotations: {summary: "Errores HTTP 5xx superiores al 5%"}
+      - alert: NotificationOutboxBacklog
+        expr: medicitas_outbox_due > 0
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Eventos de notificación pendientes durante más de 10 minutos"}

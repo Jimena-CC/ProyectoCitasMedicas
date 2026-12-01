@@ -1,7 +1,11 @@
 {
   "uid": "medicitas-dev",
   "title": "MediCitas | SOA · Observabilidad",
-  "tags": ["medicitas", "soa", "development"],
+  "tags": [
+    "medicitas",
+    "soa",
+    "development"
+  ],
   "timezone": "browser",
   "schemaVersion": 39,
   "version": 2,
@@ -110,7 +114,9 @@
       "options": {
         "colorMode": "background",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "values": false
         },
         "textMode": "value_and_name",
@@ -183,7 +189,9 @@
       "options": {
         "colorMode": "background",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "values": false
         },
         "textMode": "value_and_name",
@@ -256,7 +264,9 @@
       "options": {
         "colorMode": "background",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "values": false
         },
         "textMode": "value_and_name",
@@ -329,7 +339,9 @@
       "options": {
         "colorMode": "background",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "values": false
         },
         "textMode": "value_and_name",
@@ -374,7 +386,9 @@
       "options": {
         "colorMode": "value",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "values": false
         },
         "textMode": "value_and_name",
@@ -437,7 +451,9 @@
       "options": {
         "colorMode": "background",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "values": false
         },
         "textMode": "value_and_name",

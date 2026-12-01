@@ -30,7 +30,7 @@ services:
     build:
       context: ./api
     environment:
-      SPRING_PROFILES_ACTIVE: postgres,compose
+      SPRING_PROFILES_ACTIVE: postgres,compose,broker,broker-publisher
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-db:5432/${POSTGRES_DB:-citas_medicas_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en
@@ -42,12 +42,14 @@ services:
       MANAGEMENT_SERVER_PORT: '8082'
       CLINIC_SERVICE_ROLE: core
       CLINIC_REPORTS_ENABLED: 'false'
-      CLINIC_MESSAGING_JOB_ENABLED: 'true'
+      CLINIC_MESSAGING_JOB_ENABLED: 'false'
       CLINIC_DEMO_DATA: ${CLINIC_DEMO_DATA:-true}
       SPRING_APPLICATION_NAME: medicitas-core
       CLINIC_DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-admin123}
       CLINIC_DEMO_FRONT_DESK_PASSWORD: ${DEMO_FRONT_DESK_PASSWORD:-admision123}
       CLINIC_DEMO_DOCTOR_PASSWORD: ${DEMO_DOCTOR_PASSWORD:-doctor123}
+      BROKER_USERNAME: ${RABBITMQ_USER:-medicitas}
+      BROKER_PASSWORD: ${RABBITMQ_PASSWORD:?Define RABBITMQ_PASSWORD en .env}
     depends_on:
       postgres-db:
         condition: service_healthy
@@ -65,10 +67,11 @@ services:
     - app
     - data
     - monitor
+    - messaging
     labels:
       medicitas.logs: 'true'
     mem_limit: 768m
-    logging:
+    logging: &id002
       driver: json-file
       options:
         max-size: 10m
@@ -76,8 +79,6 @@ services:
   reporting-service:
     restart: unless-stopped
     image: medicitas-api:dev
-    build:
-      context: ./api
     environment:
       SPRING_PROFILES_ACTIVE: postgres,compose
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-db:5432/${POSTGRES_DB:-citas_medicas_db}
@@ -112,6 +113,8 @@ services:
       options:
         max-size: 10m
         max-file: '3'
+    build:
+      context: ./api
   web-frontend:
     restart: unless-stopped
     build:
@@ -306,10 +309,87 @@ services:
       options:
         max-size: 10m
         max-file: '3'
+  notification-service:
+    restart: unless-stopped
+    image: medicitas-api:dev
+    environment:
+      SPRING_PROFILES_ACTIVE: postgres,compose,broker,broker-consumer
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-db:5432/${POSTGRES_DB:-citas_medicas_db}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en
+        .env}
+      SECURITY_JWT_SECRET: ${SECURITY_JWT_SECRET:?Define SECURITY_JWT_SECRET en .env}
+      SECURITY_JWT_EXPIRATION_MINUTES: ${SECURITY_JWT_EXPIRATION_MINUTES:-480}
+      SECURITY_CORS_ALLOWED_ORIGINS: ${SECURITY_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000}
+      SECURITY_AUDIT_TRUST_FORWARDED_FOR: 'true'
+      MANAGEMENT_SERVER_PORT: '8082'
+      CLINIC_SERVICE_ROLE: notification
+      CLINIC_REPORTS_ENABLED: 'false'
+      CLINIC_MESSAGING_JOB_ENABLED: 'false'
+      CLINIC_DEMO_DATA: 'false'
+      SPRING_APPLICATION_NAME: medicitas-notification
+      BROKER_USERNAME: ${RABBITMQ_USER:-medicitas}
+      BROKER_PASSWORD: ${RABBITMQ_PASSWORD:?Define RABBITMQ_PASSWORD en .env}
+      SPRING_FLYWAY_ENABLED: 'false'
+      MESSAGING_SIMULATE_FAILURE: ${MESSAGING_SIMULATE_FAILURE:-false}
+      MESSAGING_RETRY_MINUTES: ${MESSAGING_RETRY_MINUTES:-10}
+    depends_on:
+      api-service:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - curl
+      - -fsS
+      - http://localhost:8082/actuator/health/readiness
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 12
+    networks:
+    - data
+    - monitor
+    - messaging
+    labels:
+      medicitas.logs: 'true'
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    build:
+      context: ./api
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    restart: unless-stopped
+    hostname: medicitas-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-medicitas}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Define RABBITMQ_PASSWORD en .env}
+    ports:
+    - 127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672
+    volumes:
+    - rabbitmq_data:/var/lib/rabbitmq
+    - ./infrastructure/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+    networks:
+    - messaging
+    - monitor
+    healthcheck:
+      test:
+      - CMD
+      - rabbitmq-diagnostics
+      - -q
+      - ping
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    logging: *id002
 networks:
   app: {}
   data: {}
   monitor: {}
+  messaging: {}
 volumes:
   postgres_data: null
   prometheus_data: null
@@ -317,3 +397,4 @@ volumes:
   loki_data: null
   alloy_data: null
   alertmanager_data: null
+  rabbitmq_data: null

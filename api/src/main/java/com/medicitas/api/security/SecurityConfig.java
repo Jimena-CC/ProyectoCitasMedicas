@@ -89,6 +89,10 @@ public class SecurityConfig {
                 .logout(logout -> logout.disable())
                 .authorizeHttpRequests(requests -> {
                     requests.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll();
+                    if ("notification".equals(serviceRole)) {
+                        requests.anyRequest().denyAll();
+                        return;
+                    }
                     if ("reporting".equals(serviceRole)) {
                         requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/reports/**").hasRole(UserRole.ADMIN.name())
                                 .anyRequest().denyAll();

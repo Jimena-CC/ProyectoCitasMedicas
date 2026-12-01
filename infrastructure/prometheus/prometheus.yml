@@ -14,6 +14,11 @@ scrape_configs:
         labels: {service: core}
       - targets: ["reporting-service:8082"]
         labels: {service: reporting}
+      - targets: ["notification-service:8082"]
+        labels: {service: notification}
+  - job_name: rabbitmq
+    static_configs:
+      - targets: ["rabbitmq:15692"]
   - job_name: postgres
     static_configs:
       - targets: ["postgres-exporter:9187"]

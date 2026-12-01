@@ -12,6 +12,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * solicitud, para que el proveedor externo no retrase ni revierta la reserva (RF-11, RF-14).
  */
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "clinic.messaging-job-enabled", havingValue = "true", matchIfMissing = true)
 public class ImmediateSendListener {
 
     private static final Logger logger = LoggerFactory.getLogger(ImmediateSendListener.class);
