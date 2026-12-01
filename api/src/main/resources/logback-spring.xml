@@ -9,7 +9,7 @@
 -->
 <configuration>
     <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
-    <property name="CONSOLE_LOG_PATTERN" value="%d{ISO8601} %-5level [%X{requestId:-}] %logger{36} - %msg%n"/>
+    <property name="CONSOLE_LOG_PATTERN" value="%d{ISO8601} %-5level [requestId=%X{requestId:-} trace_id=%X{trace_id:-} span_id=%X{span_id:-}] %logger{36} - %msg%n"/>
     <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
 
     <property name="LOG_DIR" value="${LOG_DIR:-logs}"/>
