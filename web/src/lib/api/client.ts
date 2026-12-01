@@ -85,7 +85,7 @@ export function newIdempotencyKey(): string {
 }
 
 function buildUrl(path: string, query?: QueryParams): string {
-  const url = new URL(path.startsWith('/') ? `${API_URL}${path}` : `${API_URL}/${path}`);
+  const url = new URL(path.startsWith('/') ? `${API_URL}${path}` : `${API_URL}/${path}`, window.location.origin);
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value === undefined || value === null || value === '') continue;

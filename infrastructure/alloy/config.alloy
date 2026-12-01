@@ -1,0 +1,28 @@
+discovery.docker "local" {
+  host = "unix:///var/run/docker.sock"
+  filter {
+    name = "label"
+    values = ["medicitas.logs=true"]
+  }
+}
+discovery.relabel "local" {
+  targets = discovery.docker.local.targets
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label = "service"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label = "project"
+  }
+}
+loki.source.docker "local" {
+  host = "unix:///var/run/docker.sock"
+  targets = discovery.relabel.local.output
+  forward_to = [loki.write.local.receiver]
+}
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

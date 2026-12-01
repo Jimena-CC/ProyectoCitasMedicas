@@ -1,44 +1,76 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!--
-  Configuración de Logback de la API (la usa Spring Boot por llamarse logback-spring.xml).
 
-  - Consola: siempre, con el formato por defecto de Spring Boot.
-  - Archivo rotativo: solo con el perfil "postgres" (docker compose). Se guarda en ${LOG_DIR} (por defecto ./logs),
-    rota por día y por tamaño, y conserva 14 días. Si la carpeta no se puede escribir, Logback lo informa y la API
-    sigue funcionando solo con la consola.
-  - No se registran contraseñas, tokens ni datos de salud: los mensajes de la API solo llevan identificadores.
+<!--
+    Configuración de logging de MediCitas SOA.
+
+    Consola:
+        Activa en todos los entornos.
+        Docker -> Alloy -> Loki -> Grafana.
+
+    Archivo rotativo:
+        Opcional mediante el perfil "file-logging".
+        Retención de 14 días.
+        Tamaño máximo por archivo de 10 MB.
+        Almacenamiento máximo total de 200 MB.
 -->
+
 <configuration>
+
     <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+    <property name="CONSOLE_LOG_PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [requestId=%X{requestId:-}] %logger{36} - %msg%n"/>
+
     <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
 
     <property name="LOG_DIR" value="${LOG_DIR:-logs}"/>
 
-    <springProfile name="postgres">
-        <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <!-- Logging estándar: Docker, Alloy y Loki -->
+    <springProfile name="!file-logging">
+
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+        </root>
+
+    </springProfile>
+
+    <!-- Logging opcional en archivos físicos -->
+    <springProfile name="file-logging">
+
+        <appender name="FILE"
+                  class="ch.qos.logback.core.rolling.RollingFileAppender">
+
             <file>${LOG_DIR}/medicitas-api.log</file>
+
             <encoder>
-                <pattern>${FILE_LOG_PATTERN}</pattern>
+                <pattern>${CONSOLE_LOG_PATTERN}</pattern>
                 <charset>UTF-8</charset>
             </encoder>
+
             <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
-                <fileNamePattern>${LOG_DIR}/medicitas-api.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+
+                <fileNamePattern>
+                    ${LOG_DIR}/medicitas-api.%d{yyyy-MM-dd}.%i.log.gz
+                </fileNamePattern>
+
                 <maxFileSize>10MB</maxFileSize>
                 <maxHistory>14</maxHistory>
                 <totalSizeCap>200MB</totalSizeCap>
+
             </rollingPolicy>
+
         </appender>
+
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="FILE"/>
+        </root>
+
     </springProfile>
 
-    <root level="INFO">
-        <appender-ref ref="CONSOLE"/>
-        <springProfile name="postgres">
-            <appender-ref ref="FILE"/>
-        </springProfile>
-    </root>
-
-    <!-- El código propio registra en INFO; Hibernate y Spring Security solo avisos y errores. -->
+    <!-- Niveles de registro de la aplicación -->
     <logger name="com.medicitas" level="INFO"/>
     <logger name="org.hibernate" level="WARN"/>
     <logger name="org.springframework.security" level="WARN"/>
+
 </configuration>

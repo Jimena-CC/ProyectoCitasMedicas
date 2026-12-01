@@ -29,6 +29,7 @@ import java.util.Locale;
  * Reportes del administrador (CU-025 a CU-027, RF-24 a RF-26). Solo rol {@code ADMIN}.
  */
 @RestController
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "clinic.reports-enabled", havingValue = "true", matchIfMissing = true)
 @RequestMapping("/api/v1/admin/reports")
 @Tag(name = "Administración - Reportes", description = "Citas por estado, inasistencia y ocupación, con exportación CSV y Excel")
 @SecurityRequirement(name = ClinicSecurityScheme.BEARER)

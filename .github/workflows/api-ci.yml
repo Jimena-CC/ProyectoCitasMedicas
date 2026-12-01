@@ -5,10 +5,16 @@ on:
     branches: [main, develop]
     paths:
       - "api/**"
+      - "web/**"
+      - "infrastructure/**"
+      - "docker-compose.yml"
   pull_request:
     branches: [main, develop]
     paths:
       - "api/**"
+      - "web/**"
+      - "infrastructure/**"
+      - "docker-compose.yml"
 
 jobs:
   test-api:
@@ -64,6 +70,8 @@ jobs:
     needs: docker-check
     runs-on: ubuntu-latest
     env:
+      POSTGRES_PASSWORD: ci-postgres-local
+      GRAFANA_ADMIN_PASSWORD: ci-grafana-local
       SECURITY_JWT_SECRET: ci-clave-de-prueba-solo-para-integracion-2026
 
     steps:
@@ -87,7 +95,10 @@ jobs:
         run: docker compose up -d --build --wait
 
       - name: Verificar que la API responde (healthcheck real)
-        run: curl -f http://localhost:8080/actuator/health
+        run: curl --retry 15 --retry-all-errors --retry-delay 2 -fsS http://localhost:3000/actuator/health
+
+      - name: Smoke test SOA
+        run: python3 scripts/smoke-soa.py
 
       - name: Ver logs si algo falló
         if: failure()
