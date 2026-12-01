@@ -29,6 +29,11 @@ public class BrokerConnection {
         try {
             ch.exchangeDeclare(EXCHANGE, "topic", true);
             ch.exchangeDeclare("medicitas.dead", "direct", true);
+            ch.queueDeclare("medicitas.reporting.appointments.dlq", true, false, false, Map.of());
+            ch.queueBind("medicitas.reporting.appointments.dlq", "medicitas.dead", "reporting.appointment.dead");
+            ch.queueDeclare("medicitas.reporting.appointments.queue", true, false, false, Map.of("x-queue-type", "quorum", "x-delivery-limit", 5,
+                "x-dead-letter-exchange", "medicitas.dead", "x-dead-letter-routing-key", "reporting.appointment.dead"));
+            ch.queueBind("medicitas.reporting.appointments.queue", EXCHANGE, "appointment.*.v1");
             ch.queueDeclare(DLQ, true, false, false, Map.of());
             ch.queueBind(DLQ, "medicitas.dead", "notification.dead");
             ch.queueDeclare(QUEUE, true, false, false, Map.of("x-queue-type", "quorum", "x-delivery-limit", 5,

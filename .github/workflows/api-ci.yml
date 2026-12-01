@@ -5,6 +5,9 @@ on:
     branches: [main, develop]
     paths:
       - "api/**"
+      - "services/**"
+      - "contracts/**"
+      - "scripts/smoke-soa.py"
       - "web/**"
       - "infrastructure/**"
       - "docker-compose.yml"
@@ -12,6 +15,9 @@ on:
     branches: [main, develop]
     paths:
       - "api/**"
+      - "services/**"
+      - "contracts/**"
+      - "scripts/smoke-soa.py"
       - "web/**"
       - "infrastructure/**"
       - "docker-compose.yml"
@@ -61,6 +67,9 @@ jobs:
         working-directory: ./api
         run: mvn package -DskipTests
 
+      - name: Probar Reporting independiente
+        run: mvn -B -f services/reporting-service/pom.xml test
+
       - name: Construir Imagen Docker
         run: |
           docker build -t citas-medicas-api:latest ./api
@@ -72,6 +81,10 @@ jobs:
     env:
       POSTGRES_PASSWORD: ci-postgres-local
       GRAFANA_ADMIN_PASSWORD: ci-grafana-local
+      RABBITMQ_PASSWORD: ci-rabbitmq-local
+      NOTIFICATION_DB_PASSWORD: ci-notification-local
+      REPORTING_DB_PASSWORD: ci-reporting-local
+      INTERNAL_NOTIFICATION_TOKEN: ci-interno-solo-pruebas-32-caracteres-minimo
       SECURITY_JWT_SECRET: ci-clave-de-prueba-solo-para-integracion-2026
 
     steps:
@@ -92,7 +105,7 @@ jobs:
       - name: Levantar API + Postgres
         env:
           SECURITY_JWT_SECRET: ci-clave-de-prueba-solo-para-integracion-2026
-        run: docker compose up -d --build --wait
+        run: docker compose up -d --build --wait --wait-timeout 300
 
       - name: Verificar que la API responde (healthcheck real)
         run: curl --retry 15 --retry-all-errors --retry-delay 2 -fsS http://localhost:3000/actuator/health

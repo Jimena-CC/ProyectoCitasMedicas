@@ -51,6 +51,8 @@
 	</dependencyManagement>
 
 	<dependencies>
+<dependency><groupId>io.opentelemetry</groupId><artifactId>opentelemetry-api</artifactId><version>1.53.0</version></dependency>
+
 		<dependency>
 			<groupId>com.rabbitmq</groupId>
 			<artifactId>amqp-client</artifactId>

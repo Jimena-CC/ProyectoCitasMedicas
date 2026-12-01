@@ -64,6 +64,9 @@ public class Notification {
     @Column(name = "error_detail", length = MAX_DETAIL)
     private String errorDetail;
 
+    @Column(name = "traceparent", length = 55)
+    private String traceparent;
+
     protected Notification() {
     }
 
@@ -75,6 +78,8 @@ public class Notification {
         notification.channel = channel;
         notification.destination = destination;
         notification.scheduledFor = scheduledFor;
+        var span = io.opentelemetry.api.trace.Span.current().getSpanContext();
+        if (span.isValid()) notification.traceparent = "00-" + span.getTraceId() + "-" + span.getSpanId() + "-" + span.getTraceFlags().asHex();
         return notification;
     }
 
