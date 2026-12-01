@@ -11,6 +11,7 @@ import java.util.List;
  * Proceso 07: cada 5 minutos entrega los recordatorios vencidos y reintenta los envíos fallidos.
  */
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "clinic.messaging-job-enabled", havingValue = "true", matchIfMissing = true)
 public class ScheduledNotificationsJob {
 
     private static final Logger logger = LoggerFactory.getLogger(ScheduledNotificationsJob.class);
