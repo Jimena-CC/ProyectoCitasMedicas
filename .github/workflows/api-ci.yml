@@ -7,7 +7,10 @@ on:
       - "api/**"
       - "services/**"
       - "contracts/**"
-      - "scripts/smoke-soa.py"
+      - "scripts/**"
+      - "tests/**"
+      - "docker-compose*.yml"
+      - ".github/workflows/api-ci.yml"
       - "web/**"
       - "infrastructure/**"
       - "docker-compose.yml"
@@ -17,7 +20,10 @@ on:
       - "api/**"
       - "services/**"
       - "contracts/**"
-      - "scripts/smoke-soa.py"
+      - "scripts/**"
+      - "tests/**"
+      - "docker-compose*.yml"
+      - ".github/workflows/api-ci.yml"
       - "web/**"
       - "infrastructure/**"
       - "docker-compose.yml"
@@ -70,6 +76,9 @@ jobs:
       - name: Probar Reporting independiente
         run: mvn -B -f services/reporting-service/pom.xml test
 
+      - name: Probar Notification independiente
+        run: mvn -B -f services/notification-service/pom.xml verify
+
       - name: Construir Imagen Docker
         run: |
           docker build -t citas-medicas-api:latest ./api
@@ -112,6 +121,17 @@ jobs:
 
       - name: Smoke test SOA
         run: python3 scripts/smoke-soa.py
+
+      - name: Prueba de aislamiento
+        run: python3 scripts/fault-soa.py
+
+      - name: Prueba de carga k6
+        run: docker compose -f docker-compose.yml -f docker-compose.load.yml --profile load run --rm k6
+
+      - name: Backup y restauración de prueba
+        run: |
+          python3 scripts/backup-soa.py
+          python3 scripts/restore-check.py "$(ls -td backups/*/ | head -1)"
 
       - name: Ver logs si algo falló
         if: failure()

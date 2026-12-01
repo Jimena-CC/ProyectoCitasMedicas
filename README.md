@@ -242,3 +242,6 @@ A través de **GitHub Actions**, se ejecutarán los siguientes flujos de trabajo
 ## Actualización SOA — Etapa 4
 
 Ver [guía de autonomía, actualización y pruebas](docs/ETAPA-4-AUTONOMIA.md). Esta versión separa los proyectos Java y las bases de datos de Core, Reporting y Notification, con contratos internos versionados, Outbox de eventos de citas y propagación de trazas. Conservar `.env` y añadir las tres variables nuevas antes de levantar Compose.
+
+## Cierre SOA
+Consultar [Etapas 5 y 6](docs/ETAPA-5-6-CIERRE.md) para resiliencia, carga, backups y entrega.

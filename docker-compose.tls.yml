@@ -1,0 +1,7 @@
+services:
+  gateway:
+    ports:
+      - "127.0.0.1:${TLS_PORT:-3443}:443"
+    volumes:
+      - ./infrastructure/nginx/nginx-tls.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./secrets/tls:/etc/nginx/tls:ro
