@@ -87,5 +87,8 @@ desktop/src/main/resources/application-local.properties
 *.sql.bak
 *.dump
 data-pg/
-/backups/
-/secrets/
+
+# Playwright (pruebas E2E del web) y cobertura de Vitest
+web/playwright-report/
+web/test-results/
+web/coverage/

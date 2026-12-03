@@ -20,9 +20,10 @@
         <junit.version>5.12.2</junit.version>
         <javafx.maven.plugin.version>0.0.8</javafx.maven.plugin.version>
         <surefire.version>3.5.4</surefire.version>
+        <jacoco.version>0.8.13</jacoco.version>
 
         <!-- Valores por defecto de la ejecución: se sobrescriben con -Dapi.url / -Dkiosk.args -->
-        <api.url>http://localhost:3000/api/v1</api.url>
+        <api.url>http://localhost:8080/api/v1</api.url>
         <kiosk.args></kiosk.args>
     </properties>
 
@@ -63,6 +64,27 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${surefire.version}</version>
+            </plugin>
+            <!-- JaCoCo: mide qué parte del código ejecutan las pruebas. Reporte en target/site/jacoco. -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.openjfx</groupId>

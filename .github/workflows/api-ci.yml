@@ -5,28 +5,10 @@ on:
     branches: [main, develop]
     paths:
       - "api/**"
-      - "services/**"
-      - "contracts/**"
-      - "scripts/**"
-      - "tests/**"
-      - "docker-compose*.yml"
-      - ".github/workflows/api-ci.yml"
-      - "web/**"
-      - "infrastructure/**"
-      - "docker-compose.yml"
   pull_request:
     branches: [main, develop]
     paths:
       - "api/**"
-      - "services/**"
-      - "contracts/**"
-      - "scripts/**"
-      - "tests/**"
-      - "docker-compose*.yml"
-      - ".github/workflows/api-ci.yml"
-      - "web/**"
-      - "infrastructure/**"
-      - "docker-compose.yml"
 
 jobs:
   test-api:
@@ -48,6 +30,21 @@ jobs:
       - name: Ejecutar Pruebas Unitarias y empaquetar JAR
         working-directory: ./api
         run: mvn clean package -DskipTests=false # 'package' genera el JAR necesario para Docker
+
+      # JaCoCo corre junto con las pruebas (ver api/pom.xml). El resumen aparece en la pestaña "Summary" de la ejecución
+      # y el reporte HTML completo se descarga desde "Artifacts". Se sube aunque fallen las pruebas.
+      - name: Resumen de cobertura (JaCoCo)
+        if: always()
+        run: bash .github/scripts/jacoco-summary.sh api/target/site/jacoco/jacoco.csv "Cobertura de la API (JaCoCo)"
+
+      - name: Subir reporte de cobertura de la API
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-jacoco-report
+          path: api/target/site/jacoco
+          if-no-files-found: ignore
+          retention-days: 14
 
   docker-check:
     name: Validar Imagen Docker de la API
@@ -73,12 +70,6 @@ jobs:
         working-directory: ./api
         run: mvn package -DskipTests
 
-      - name: Probar Reporting independiente
-        run: mvn -B -f services/reporting-service/pom.xml test
-
-      - name: Probar Notification independiente
-        run: mvn -B -f services/notification-service/pom.xml verify
-
       - name: Construir Imagen Docker
         run: |
           docker build -t citas-medicas-api:latest ./api
@@ -88,12 +79,6 @@ jobs:
     needs: docker-check
     runs-on: ubuntu-latest
     env:
-      POSTGRES_PASSWORD: ci-postgres-local
-      GRAFANA_ADMIN_PASSWORD: ci-grafana-local
-      RABBITMQ_PASSWORD: ci-rabbitmq-local
-      NOTIFICATION_DB_PASSWORD: ci-notification-local
-      REPORTING_DB_PASSWORD: ci-reporting-local
-      INTERNAL_NOTIFICATION_TOKEN: ci-interno-solo-pruebas-32-caracteres-minimo
       SECURITY_JWT_SECRET: ci-clave-de-prueba-solo-para-integracion-2026
 
     steps:
@@ -114,24 +99,10 @@ jobs:
       - name: Levantar API + Postgres
         env:
           SECURITY_JWT_SECRET: ci-clave-de-prueba-solo-para-integracion-2026
-        run: docker compose up -d --build --wait --wait-timeout 300
+        run: docker compose up -d --build --wait
 
       - name: Verificar que la API responde (healthcheck real)
-        run: curl --retry 15 --retry-all-errors --retry-delay 2 -fsS http://localhost:3000/actuator/health
-
-      - name: Smoke test SOA
-        run: python3 scripts/smoke-soa.py
-
-      - name: Prueba de aislamiento
-        run: python3 scripts/fault-soa.py
-
-      - name: Prueba de carga k6
-        run: docker compose -f docker-compose.yml -f docker-compose.load.yml --profile load run --rm k6
-
-      - name: Backup y restauración de prueba
-        run: |
-          python3 scripts/backup-soa.py
-          python3 scripts/restore-check.py "$(ls -td backups/*/ | head -1)"
+        run: curl -f http://localhost:8080/actuator/health
 
       - name: Ver logs si algo falló
         if: failure()

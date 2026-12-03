@@ -30,3 +30,17 @@ jobs:
         run: |
           cd desktop
           mvn clean test
+
+      # JaCoCo corre junto con las pruebas (ver desktop/pom.xml).
+      - name: Resumen de cobertura (JaCoCo)
+        if: always()
+        run: bash .github/scripts/jacoco-summary.sh desktop/target/site/jacoco/jacoco.csv "Cobertura del Desktop (JaCoCo)"
+
+      - name: Subir reporte de cobertura del Desktop
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-jacoco-report
+          path: desktop/target/site/jacoco
+          if-no-files-found: ignore
+          retention-days: 14

@@ -44,6 +44,19 @@ jobs:
       - name: Verificar Tipos
         run: npm run typecheck
 
+      # 5b. Pruebas unitarias y de componentes (Vitest + Testing Library) con cobertura
+      - name: Pruebas unitarias (Vitest)
+        run: npm run test:coverage
+
+      - name: Subir reporte de cobertura de la web
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-coverage-report
+          path: web/coverage
+          if-no-files-found: ignore
+          retention-days: 14
+
       # 6. Compilar el sitio estático inyectando variables dummy de entorno para el build
       - name: Compilar Sitio
         env:

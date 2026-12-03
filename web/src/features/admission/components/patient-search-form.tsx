@@ -11,7 +11,6 @@ import { cn } from '@/lib/cn';
 
 import {
   DOCUMENT_TYPE_OPTIONS,
-  documentMaxLength,
   documentPlaceholder,
   sanitizeDocumentNumber,
   validateDocumentNumber,
@@ -86,7 +85,6 @@ export function PatientSearchForm({
                 autoComplete='off'
                 autoFocus={autoFocus}
                 placeholder={documentPlaceholder(documentType)}
-                maxLength={documentMaxLength(documentType)}
                 value={documentNumber}
                 aria-invalid={Boolean(error)}
                 aria-describedby={error || hint ? 'document-number-hint' : undefined}
