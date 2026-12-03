@@ -1,0 +1,72 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+rule_files:
+- /etc/prometheus/alerts.yml
+alerting:
+  alertmanagers:
+  - static_configs:
+    - targets:
+      - alertmanager:9093
+scrape_configs:
+- job_name: spring
+  metrics_path: /actuator/prometheus
+  static_configs:
+  - targets:
+    - api-service:8082
+    labels:
+      service: core
+  - targets:
+    - reporting-service:8082
+    labels:
+      service: reporting
+  - targets:
+    - notification-service:8082
+    labels:
+      service: notification
+- job_name: rabbitmq
+  static_configs:
+  - targets:
+    - rabbitmq:15692
+- job_name: postgres
+  static_configs:
+  - targets:
+    - postgres-exporter:9187
+    labels:
+      database_service: core
+  - targets:
+    - notification-postgres-exporter:9187
+    labels:
+      database_service: notification
+  - targets:
+    - reporting-postgres-exporter:9187
+    labels:
+      database_service: reporting
+- job_name: nginx
+  static_configs:
+  - targets:
+    - nginx-exporter:9113
+- job_name: prometheus
+  static_configs:
+  - targets:
+    - prometheus:9090
+- job_name: loki
+  static_configs:
+  - targets:
+    - loki:3100
+- job_name: alloy
+  static_configs:
+  - targets:
+    - alloy:12345
+- job_name: tempo
+  static_configs:
+  - targets:
+    - tempo:3200
+- job_name: rabbitmq-queues
+  metrics_path: /metrics/detailed
+  params:
+    family:
+    - queue_coarse_metrics
+  static_configs:
+  - targets:
+    - rabbitmq:15692

@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reporting snapshot v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "from",
+    "to",
+    "specialtyIds",
+    "locationIds",
+    "appointments",
+    "slots"
+  ],
+  "properties": {
+    "from": {
+      "type": "string",
+      "format": "date"
+    },
+    "to": {
+      "type": "string",
+      "format": "date"
+    },
+    "specialtyIds": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "locationIds": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "appointments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "specialtyId",
+          "specialtyName",
+          "locationId",
+          "locationName",
+          "status"
+        ],
+        "properties": {
+          "specialtyId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "specialtyName": {
+            "type": "string"
+          },
+          "locationId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "locationName": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "BOOKED",
+              "ATTENDED",
+              "CANCELLED",
+              "NO_SHOW"
+            ]
+          }
+        }
+      }
+    },
+    "slots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "specialtyId",
+          "specialtyName",
+          "locationId",
+          "locationName",
+          "status"
+        ],
+        "properties": {
+          "specialtyId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "specialtyName": {
+            "type": "string"
+          },
+          "locationId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "locationName": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "FREE",
+              "BOOKED",
+              "BLOCKED"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

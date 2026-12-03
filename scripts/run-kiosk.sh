@@ -5,7 +5,7 @@
 # Usar `mvn javafx:run` deja dos JVM encendidas a la vez (Maven y la
 # aplicación). Ejecutando las clases directamente se ahorra una de ellas.
 #
-#   ./scripts/run-kiosk.sh                  contra la API en localhost:8080
+#   ./scripts/run-kiosk.sh                  contra la API en localhost:3000
 #   ./scripts/run-kiosk.sh --demo-stub      con datos simulados, sin API ni base de datos
 #   ./scripts/run-kiosk.sh --kiosk          a pantalla completa
 #   ./scripts/run-kiosk.sh --build          fuerza recompilar antes de arrancar
@@ -15,7 +15,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-API_URL="${API_URL:-http://localhost:8080/api/v1}"
+API_URL="${API_URL:-http://localhost:3000/api/v1}"
 
 FORZAR_COMPILACION=false
 ARGUMENTOS=()

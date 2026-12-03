@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Appointment domain event v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventVersion",
+    "eventType",
+    "appointmentId",
+    "status",
+    "occurredAt"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "eventVersion": {
+      "const": 1
+    },
+    "eventType": {
+      "enum": [
+        "appointment.created.v1",
+        "appointment.rescheduled.v1",
+        "appointment.cancelled.v1",
+        "appointment.attendance-recorded.v1"
+      ]
+    },
+    "appointmentId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "enum": [
+        "BOOKED",
+        "CANCELLED",
+        "ATTENDED",
+        "NO_SHOW"
+      ]
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

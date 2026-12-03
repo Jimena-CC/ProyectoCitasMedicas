@@ -13,7 +13,7 @@ cd desktop
 
 ### Ejecutar el kiosko
 
-Contra la API real (por defecto `http://localhost:8080/api/v1`):
+Contra la API real (por defecto `http://localhost:3000/api/v1`):
 
 ```bash
 ./mvnw javafx:run
@@ -22,7 +22,7 @@ Contra la API real (por defecto `http://localhost:8080/api/v1`):
 Apuntando a otra URL de la API:
 
 ```bash
-./mvnw javafx:run -Dapi.url=http://localhost:8080/api/v1
+./mvnw javafx:run -Dapi.url=http://localhost:3000/api/v1
 ```
 
 Con la API simulada en memoria, sin necesidad de levantar la API ni PostgreSQL:
@@ -68,7 +68,7 @@ En el curso se pide una "clase de conexión a base de datos". En este proyecto e
 | `ApiClient` | Abre la conexión (`java.net.http.HttpClient`), arma cada petición (`GET /patients`, `POST /appointments`…), serializa y deserializa JSON con Jackson y devuelve `CompletableFuture`. Tiempo de conexión 5 s y de respuesta 10 s. | La clase `Conexion` / `DataSource` y los DAO. |
 | `Dtos` | Registros (`record`) que reflejan el contrato de [`docs/api-contract.md`](../docs/api-contract.md): `Patient`, `Insurer`, `Availability`, `Appointment`, `ApiError`… | Las entidades o modelos que se llenan desde un `ResultSet`. |
 | `ApiException` | Único tipo de error que ven las pantallas. Guarda `status`, `code` y `fields`, y su `getMessage()` siempre es un texto en español apto para el paciente (RNF-06). | `SQLException` traducida a una excepción propia. |
-| `KioskConfig` | Resuelve a qué servidor conectarse (`api.url`): propiedad `-Dapi.url`, luego `%ProgramData%\MediCitasKiosk\kiosk.properties`, luego `http://localhost:8080/api/v1`. | El archivo de propiedades con la cadena de conexión. |
+| `KioskConfig` | Resuelve a qué servidor conectarse (`api.url`): propiedad `-Dapi.url`, luego `%ProgramData%\MediCitasKiosk\kiosk.properties`, luego `http://localhost:3000/api/v1`. | El archivo de propiedades con la cadena de conexión. |
 | `KioskContext` | Interfaz que el contenedor (`KioskShell`) implementa y que recibe cada pantalla: `api()`, `session()`, navegación, avisos y diálogos. | Inyección del `DataSource` a cada formulario. |
 
 ### Separación de responsabilidades
@@ -98,7 +98,7 @@ desktop/src/main/java/com/medicitas/kiosk
 │     ▲                                   │ Dtos (JSON)   │
 │     └── Async (hilo JavaFX) ◀── ApiException ◀──┘       │
 └──────────────────────────────┬──────────────────────────┘
-                               │ HTTP/JSON  api.url = http://localhost:8080/api/v1
+                               │ HTTP/JSON  api.url = http://localhost:3000/api/v1
                                ▼
                     ┌──── API (Spring Boot) ────┐
                     │ Controladores → Servicios  │
@@ -134,7 +134,7 @@ El mismo diagrama, en PlantUML, está en [`docs/diagrams/processes/proposed/07-k
 | :-- | :--- | :--- |
 | 1 | `-Dapi.url=http://servidor:8080/api/v1` | Desarrollo (`./mvnw javafx:run -Dapi.url=…`, `scripts/run-kiosk.sh` con `API_URL`). `--demo-stub` la fija a la API simulada. |
 | 2 | `%ProgramData%\MediCitasKiosk\kiosk.properties` con `api.url=…` | Kiosco instalado en Windows: TI lo configura una vez. |
-| 3 | `http://localhost:8080/api/v1` | Valor por defecto de `ApiClient.DEFAULT_URL`. |
+| 3 | `http://localhost:3000/api/v1` | Valor por defecto de `ApiClient.DEFAULT_URL`. |
 
 Para HTTPS (RNF-01) basta con apuntar `api.url` a una URL `https://`; `HttpClient` valida el certificado con el almacén del JDK.
 
@@ -148,3 +148,6 @@ Para HTTPS (RNF-01) basta con apuntar `api.url` a una URL `https://`; `HttpClien
 - Reservar es **idempotente**: una `Idempotency-Key` por intento evita citas duplicadas si se corta la red (RNF-07).
 - **Cinco paquetes, cinco responsabilidades:** `app` arranca, `screens` decide, `ui` dibuja, `api` conecta, `dev` simula.
 - La sesión del paciente vive en memoria (`BookingSession`) y se borra a los 90 segundos de inactividad.
+
+
+> El puerto 3000 corresponde al gateway Docker SOA. Si inicias solamente la API local en 8080, usa `-Dapi.url=http://localhost:8080/api/v1` o `API_URL=http://localhost:8080/api/v1`.

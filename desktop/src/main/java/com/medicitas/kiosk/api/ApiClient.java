@@ -26,7 +26,7 @@ import java.util.concurrent.CompletionException;
  */
 public class ApiClient {
 
-    public static final String DEFAULT_URL = "http://localhost:8080/api/v1";
+    public static final String DEFAULT_URL = "http://localhost:3000/api/v1";
 
     public static final ObjectMapper JSON = new ObjectMapper()
             .registerModule(new JavaTimeModule())

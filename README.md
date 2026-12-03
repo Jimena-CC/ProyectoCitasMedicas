@@ -60,7 +60,7 @@ Ambos scripts compilan la primera vez y luego arrancan **una sola JVM** por mód
 
 ```bash
 ./scripts/run-api.sh        # API en http://localhost:8080/api/v1 (base en memoria con datos de demostración)
-./scripts/run-kiosk.sh      # Kiosko conectado a esa API
+API_URL=http://localhost:8080/api/v1 ./scripts/run-kiosk.sh  # Kiosko conectado a API local sin Docker
 ./scripts/run-web.sh        # Backoffice Web en http://localhost:5173 (instala dependencias si faltan; requiere Node 22+)
 ```
 
@@ -78,7 +78,7 @@ Documentos de prueba: **45871236** (Lucía Paredes, con seguro Rímac y una cita
 
 Usuarios del Backoffice Web (datos de demostración): `admin` / `admin123` (Administrador), `admision` / `admision123` (Admisión) y `dr.benavides` / `doctor123` (Médico). Más detalles en [`web/README.md`](web/README.md).
 
-Para levantar la base de datos PostgreSQL real en lugar de la base en memoria: `docker compose up`.
+Para levantar el entorno SOA con PostgreSQL, gateway y observabilidad, consulta [la guía de desarrollo SOA](infrastructure/README.md). El kiosko utiliza ahora `http://localhost:3000/api/v1` por defecto. Para el modo sin Docker, indica `API_URL=http://localhost:8080/api/v1` explícitamente (PowerShell: `$env:API_URL = "http://localhost:8080/api/v1"`).
 
 ## 5. Estructura de Directorios del Repositorio
 
@@ -237,3 +237,11 @@ A través de **GitHub Actions**, se ejecutarán los siguientes flujos de trabajo
    - Constantes: `UPPER_SNAKE_CASE` (ej. `MAX_INTENTOS_LOGIN`).
 2. **Tratamiento de Excepciones:** No dejar bloques `catch` vacíos. Usar excepciones personalizadas y logging.
 3. **Buenas Prácticas:** Inyección de dependencias, bajo acoplamiento y alta cohesión. Uso de variables de entorno para credenciales de PostgreSQL.
+
+
+## Actualización SOA — Etapa 4
+
+Ver [guía de autonomía, actualización y pruebas](docs/ETAPA-4-AUTONOMIA.md). Esta versión separa los proyectos Java y las bases de datos de Core, Reporting y Notification, con contratos internos versionados, Outbox de eventos de citas y propagación de trazas. Conservar `.env` y añadir las tres variables nuevas antes de levantar Compose.
+
+## Cierre SOA
+Consultar [Etapas 5 y 6](docs/ETAPA-5-6-CIERRE.md) para resiliencia, carga, backups y entrega.

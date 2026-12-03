@@ -1,6 +1,7 @@
 package com.medicitas.api.security;
 
 import org.springframework.context.annotation.Bean;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -77,7 +78,8 @@ public class SecurityConfig {
                                                       JwtRoleAuthenticationConverter authenticationConverter,
                                                       ApiAuthenticationEntryPoint entryPoint,
                                                       ApiAccessDeniedHandler accessDeniedHandler,
-                                                      CorsConfigurationSource corsConfigurationSource) throws Exception {
+                                                      CorsConfigurationSource corsConfigurationSource,
+                                                      @Value("${clinic.service-role:standalone}") String serviceRole) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
@@ -85,14 +87,31 @@ public class SecurityConfig {
                 .httpBasic(basic -> basic.disable())
                 .formLogin(form -> form.disable())
                 .logout(logout -> logout.disable())
-                .authorizeHttpRequests(requests -> requests
-                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                .authorizeHttpRequests(requests -> {
+                    requests.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll();
+                    if ("notification".equals(serviceRole)) {
+                        requests.anyRequest().denyAll();
+                        return;
+                    }
+                    if ("reporting".equals(serviceRole)) {
+                        requests.requestMatchers(HttpMethod.GET, "/api/v1/admin/reports/**").hasRole(UserRole.ADMIN.name())
+                                .anyRequest().denyAll();
+                        return;
+                    }
+                    if ("core".equals(serviceRole)) {
+                        requests.requestMatchers("/api/v1/admin/reports/**").denyAll();
+                        requests.requestMatchers(HttpMethod.POST, "/internal/v1/notifications/outcome").permitAll();
+                        requests.requestMatchers(HttpMethod.GET, "/internal/v1/reporting/snapshot").hasRole(UserRole.ADMIN.name());
+                        requests.requestMatchers("/internal/**").denyAll();
+                    }
+                    requests.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         .requestMatchers("/api/v1/doctor/**").hasRole(UserRole.DOCTOR.name())
                         .requestMatchers("/api/v1/front-desk/**")
                         .hasAnyRole(UserRole.FRONT_DESK.name(), UserRole.ADMIN.name())
                         .requestMatchers("/api/v1/admin/**").hasRole(UserRole.ADMIN.name())
-                        .anyRequest().authenticated())
+                        .anyRequest().authenticated();
+                })
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.decoder(jwtDecoder).jwtAuthenticationConverter(authenticationConverter))
                         .authenticationEntryPoint(entryPoint)
@@ -116,7 +135,7 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(properties.cors().allowedOrigins());
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
-        configuration.setExposedHeaders(List.of("Location"));
+        configuration.setExposedHeaders(List.of("Location", "Content-Disposition", "X-Request-ID"));
         configuration.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);

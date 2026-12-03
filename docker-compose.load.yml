@@ -1,0 +1,12 @@
+services:
+  k6:
+    image: grafana/k6:0.57.0
+    profiles: [load]
+    environment:
+      BASE_URL: http://gateway
+      VUS: ${K6_VUS:-5}
+      DURATION: ${K6_DURATION:-30s}
+    volumes:
+      - ./tests/load:/scripts:ro
+    command: [run, /scripts/smoke.js]
+    networks: [app]

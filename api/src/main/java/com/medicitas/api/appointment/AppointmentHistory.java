@@ -63,6 +63,9 @@ public class AppointmentHistory {
     @Column(name = "event_at", nullable = false)
     private Instant eventAt;
 
+    @Column(name = "traceparent", length = 55)
+    private String traceparent;
+
     protected AppointmentHistory() {
     }
 
@@ -94,6 +97,8 @@ public class AppointmentHistory {
         history.user = user;
         history.detail = detail;
         history.eventAt = eventAt;
+        var span = io.opentelemetry.api.trace.Span.current().getSpanContext();
+        if (span.isValid()) history.traceparent = "00-" + span.getTraceId() + "-" + span.getSpanId() + "-" + span.getTraceFlags().asHex();
         return history;
     }
 

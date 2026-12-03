@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 rem
 rem Levanta el kiosko en una sola JVM, con la memoria acotada.
 rem
-rem   scripts\run-kiosk.bat                  contra la API en localhost:8080
+rem   scripts\run-kiosk.bat                  contra la API en localhost:3000
 rem   scripts\run-kiosk.bat --demo-stub      con datos simulados, sin API ni base de datos
 rem   scripts\run-kiosk.bat --kiosk          a pantalla completa
 rem   scripts\run-kiosk.bat --build          fuerza recompilar antes de arrancar
@@ -13,7 +13,7 @@ rem
 
 cd /d "%~dp0.."
 
-if not defined API_URL set API_URL=http://localhost:8080/api/v1
+if not defined API_URL set API_URL=http://localhost:3000/api/v1
 
 set FORZAR_COMPILACION=0
 set ARGUMENTOS=

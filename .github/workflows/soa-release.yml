@@ -1,0 +1,26 @@
+name: SOA release images
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {name: core, context: api}
+          - {name: reporting, context: services/reporting-service}
+          - {name: notification, context: services/notification-service}
+          - {name: web, context: web}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build --build-arg VITE_API_URL=/api/v1 --build-arg VITE_IDLE_MINUTES=30 -t medicitas-${{ matrix.name }}:${{ github.sha }} ${{ matrix.context }}
+      - name: Export versioned image
+        run: docker save medicitas-${{ matrix.name }}:${{ github.sha }} | gzip > ${{ matrix.name }}.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: medicitas-${{ matrix.name }}-${{ github.sha }}
+          path: ${{ matrix.name }}.tar.gz
+          retention-days: 7
