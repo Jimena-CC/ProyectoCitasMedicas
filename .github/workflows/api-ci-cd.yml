@@ -10,7 +10,7 @@ on:
       - "scripts/**"
       - "tests/**"
       - "docker-compose*.yml"
-      - ".github/workflows/api-ci.yml"
+      - ".github/workflows/api-ci-cd.yml"
       - "web/**"
       - "infrastructure/**"
       - "docker-compose.yml"

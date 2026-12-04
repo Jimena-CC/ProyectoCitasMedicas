@@ -1,0 +1,193 @@
+name: Tests Históricos
+
+run-name: Tests históricos #${{ github.run_number }} sobre main
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tests-historicos
+  cancel-in-progress: false
+
+jobs:
+  # 0. Fija UN solo commit para que todos los jobs prueben exactamente lo mismo
+  preparar:
+    name: Resolver último commit de main
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+      corto: ${{ steps.commit.outputs.corto }}
+    steps:
+      - name: Obtener último commit de main
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHA=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "corto=${SHA::7}" >> "$GITHUB_OUTPUT"
+
+  # 1. web-ci
+  web-ci:
+    name: web-ci
+    needs: preparar
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: web
+    steps:
+      - name: Checkout del commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preparar.outputs.sha }}
+
+      - name: Configurar Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm install --legacy-peer-deps
+
+      - name: Crear carpeta de salida
+        run: mkdir -p "$GITHUB_WORKSPACE/salida"
+
+      - name: Ejecutar Lint
+        run: npm run lint 2>&1 | tee "$GITHUB_WORKSPACE/salida/lint.txt"
+
+      - name: Verificar Tipos
+        run: npm run typecheck 2>&1 | tee "$GITHUB_WORKSPACE/salida/typecheck.txt"
+
+      - name: Ejecutar Pruebas Unitarias (Vitest)
+        run: npm run test:coverage 2>&1 | tee "$GITHUB_WORKSPACE/salida/vitest.txt"
+
+      - name: Compilar Sitio
+        env:
+          VITE_API_URL: https://api.tudominio.com/api/v1
+          VITE_IDLE_MINUTES: 30
+        run: npm run build 2>&1 | tee "$GITHUB_WORKSPACE/salida/build.txt"
+
+      - name: Instalar navegador Playwright (Chromium)
+        run: npx playwright install --with-deps chromium
+
+      - name: Ejecutar Pruebas E2E (Playwright)
+        run: npm run test:e2e 2>&1 | tee "$GITHUB_WORKSPACE/salida/e2e.txt"
+
+      - name: Reunir reportes
+        if: always()
+        run: |
+          [ -d coverage ] && cp -r coverage "$GITHUB_WORKSPACE/salida/coverage" || true
+          [ -d playwright-report ] && cp -r playwright-report "$GITHUB_WORKSPACE/salida/playwright-report" || true
+          echo "${{ job.status }}" > "$GITHUB_WORKSPACE/salida/estado.txt"
+
+      - name: Subir reportes de web-ci
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-ci
+          path: salida/
+          if-no-files-found: warn
+
+  # 2. api-ci, notification (negotiation-ci) y reporting-ci: mismos pasos Maven
+  maven-ci:
+    name: ${{ matrix.ci }}
+    needs: preparar
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ci: api-ci
+            dir: api
+          - ci: negotiation-ci
+            dir: notification-service
+          - ci: reporting-ci
+            dir: reporting-service
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - name: Checkout del commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preparar.outputs.sha }}
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: ${{ matrix.dir }}/pom.xml
+
+      - name: Compilar y ejecutar pruebas (con JaCoCo)
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/salida"
+          mvn -B -ntp verify 2>&1 | tee "$GITHUB_WORKSPACE/salida/maven.txt"
+
+      - name: Reunir reportes
+        if: always()
+        run: |
+          [ -d target/surefire-reports ] && cp -r target/surefire-reports "$GITHUB_WORKSPACE/salida/surefire-reports" || true
+          [ -d target/site/jacoco ] && cp -r target/site/jacoco "$GITHUB_WORKSPACE/salida/jacoco" || true
+          if [ -f target/site/jacoco/jacoco.csv ]; then
+            awk -F, 'NR>1 {m+=$4; c+=$5} END {t=m+c; p=(t>0)?c*100/t:0; printf "Cobertura: %.1f%% (%d de %d instrucciones)\n", p, c, t}' \
+              target/site/jacoco/jacoco.csv > "$GITHUB_WORKSPACE/salida/cobertura.txt"
+          fi
+          echo "${{ job.status }}" > "$GITHUB_WORKSPACE/salida/estado.txt"
+
+      - name: Subir reportes de ${{ matrix.ci }}
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.ci }}
+          path: salida/
+          if-no-files-found: warn
+
+  # 3. Un único commit con todo, para evitar choques entre jobs
+  guardar:
+    name: Guardar en tests_historicos
+    needs: [preparar, web-ci, maven-ci]
+    if: always() && needs.preparar.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout de main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      # Cada artefacto cae en su propia subcarpeta: api-ci, web-ci, negotiation-ci, reporting-ci
+      - name: Descargar reportes
+        uses: actions/download-artifact@v4
+        with:
+          path: tests_historicos/${{ needs.preparar.outputs.corto }}
+
+      - name: Resumen en la ejecución
+        run: |
+          {
+            echo "## Tests históricos de \`${{ needs.preparar.outputs.corto }}\`"
+            echo
+            echo "| CI | Estado |"
+            echo "|---|---|"
+            for d in tests_historicos/${{ needs.preparar.outputs.corto }}/*/; do
+              n=$(basename "$d")
+              e=$(cat "$d/estado.txt" 2>/dev/null || echo "sin datos")
+              echo "| $n | $e |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY" > "tests_historicos/${{ needs.preparar.outputs.corto }}/resumen.md"
+
+      - name: Commit y push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tests_historicos
+          git commit -m "chore: tests históricos del commit ${{ needs.preparar.outputs.corto }} [skip ci]" || exit 0
+          git pull --rebase origin main
+          git push origin HEAD:main
