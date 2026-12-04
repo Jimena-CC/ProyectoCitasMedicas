@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Reintentos de red de Maven
+  # Reintentos de red de Maven y sin barras de progreso en los logs
   MAVEN_OPTS: >-
     -Dmaven.wagon.http.retryHandler.count=5
     -Dmaven.wagon.http.retryHandler.requestSentEnabled=true
@@ -126,18 +126,8 @@ jobs:
           name: api-jar
           path: api/target
 
-      - name: Configurar Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
       - name: Construir Imagen Docker
-        uses: docker/build-push-action@v6
-        with:
-          context: ./api
-          push: false
-          load: true
-          tags: citas-medicas-api:latest
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,scope=api,mode=max
+        run: docker build -t citas-medicas-api:latest ./api
 
   # 4) Integración real, también reutilizando el JAR
   integration-test:
