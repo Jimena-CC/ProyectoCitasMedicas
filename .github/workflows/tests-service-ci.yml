@@ -14,12 +14,15 @@ concurrency:
 
 jobs:
   # 0. Fija UN solo commit para que todos los jobs prueben exactamente lo mismo
+  #    y calcula el nombre de la carpeta: <commit corto>-<usuario autor del commit>
   preparar:
     name: Resolver último commit de main
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
       corto: ${{ steps.commit.outputs.corto }}
+      usuario: ${{ steps.commit.outputs.usuario }}
+      carpeta: ${{ steps.commit.outputs.carpeta }}
     steps:
       - name: Obtener último commit de main
         id: commit
@@ -27,8 +30,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           SHA=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)
+          # Usuario de GitHub del autor; si el commit no está vinculado a una cuenta, usa el nombre del autor
+          USUARIO=$(gh api "repos/${{ github.repository }}/commits/main" --jq '.author.login // .commit.author.name')
+          # Limpia caracteres no válidos para un nombre de carpeta
+          USUARIO=$(printf '%s' "$USUARIO" | tr -c 'A-Za-z0-9._-' '-')
+          CORTO=${SHA::7}
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          echo "corto=${SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "corto=$CORTO" >> "$GITHUB_OUTPUT"
+          echo "usuario=$USUARIO" >> "$GITHUB_OUTPUT"
+          echo "carpeta=${CORTO}-${USUARIO}" >> "$GITHUB_OUTPUT"
 
   # 1. web-ci
   web-ci:
@@ -58,16 +68,25 @@ jobs:
       - name: Crear carpeta de salida
         run: mkdir -p "$GITHUB_WORKSPACE/salida"
 
+      # Cada prueba continúa aunque la anterior falle, para reunir TODOS los reportes
       - name: Ejecutar Lint
+        id: lint
+        continue-on-error: true
         run: npm run lint 2>&1 | tee "$GITHUB_WORKSPACE/salida/lint.txt"
 
       - name: Verificar Tipos
+        id: typecheck
+        continue-on-error: true
         run: npm run typecheck 2>&1 | tee "$GITHUB_WORKSPACE/salida/typecheck.txt"
 
       - name: Ejecutar Pruebas Unitarias (Vitest)
+        id: vitest
+        continue-on-error: true
         run: npm run test:coverage 2>&1 | tee "$GITHUB_WORKSPACE/salida/vitest.txt"
 
       - name: Compilar Sitio
+        id: build
+        continue-on-error: true
         env:
           VITE_API_URL: https://api.tudominio.com/api/v1
           VITE_IDLE_MINUTES: 30
@@ -77,14 +96,35 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Ejecutar Pruebas E2E (Playwright)
+        id: e2e
+        continue-on-error: true
         run: npm run test:e2e 2>&1 | tee "$GITHUB_WORKSPACE/salida/e2e.txt"
 
       - name: Reunir reportes
+        id: reunir
         if: always()
+        env:
+          R_LINT: ${{ steps.lint.outcome }}
+          R_TYPECHECK: ${{ steps.typecheck.outcome }}
+          R_VITEST: ${{ steps.vitest.outcome }}
+          R_BUILD: ${{ steps.build.outcome }}
+          R_E2E: ${{ steps.e2e.outcome }}
         run: |
           [ -d coverage ] && cp -r coverage "$GITHUB_WORKSPACE/salida/coverage" || true
           [ -d playwright-report ] && cp -r playwright-report "$GITHUB_WORKSPACE/salida/playwright-report" || true
-          echo "${{ job.status }}" > "$GITHUB_WORKSPACE/salida/estado.txt"
+          {
+            echo "lint: $R_LINT"
+            echo "typecheck: $R_TYPECHECK"
+            echo "vitest: $R_VITEST"
+            echo "build: $R_BUILD"
+            echo "e2e: $R_E2E"
+          } > "$GITHUB_WORKSPACE/salida/detalle.txt"
+          ESTADO=success
+          for r in "$R_LINT" "$R_TYPECHECK" "$R_VITEST" "$R_BUILD" "$R_E2E"; do
+            [ "$r" = "success" ] || ESTADO=failure
+          done
+          echo "$ESTADO" > "$GITHUB_WORKSPACE/salida/estado.txt"
+          echo "estado=$ESTADO" >> "$GITHUB_OUTPUT"
 
       - name: Subir reportes de web-ci
         if: always()
@@ -94,7 +134,14 @@ jobs:
           path: salida/
           if-no-files-found: warn
 
-  # 2. api-ci, notification (negotiation-ci) y reporting-ci: mismos pasos Maven
+      # El reporte ya está guardado; aquí el job refleja el resultado real de las pruebas
+      - name: Marcar resultado
+        if: always() && steps.reunir.outputs.estado == 'failure'
+        run: |
+          echo "Hubo pruebas fallidas en web-ci (ver detalle.txt)"
+          exit 1
+
+  # 2. api-ci, notification-ci y reporting-ci: mismos pasos Maven
   maven-ci:
     name: ${{ matrix.ci }}
     needs: preparar
@@ -105,7 +152,7 @@ jobs:
         include:
           - ci: api-ci
             dir: api
-          - ci: negotiation-ci
+          - ci: notification-ci
             dir: notification-service
           - ci: reporting-ci
             dir: reporting-service
@@ -128,20 +175,29 @@ jobs:
           cache-dependency-path: ${{ matrix.dir }}/pom.xml
 
       - name: Compilar y ejecutar pruebas (con JaCoCo)
+        id: maven
+        continue-on-error: true
         run: |
           mkdir -p "$GITHUB_WORKSPACE/salida"
           mvn -B -ntp verify 2>&1 | tee "$GITHUB_WORKSPACE/salida/maven.txt"
 
       - name: Reunir reportes
+        id: reunir
         if: always()
+        env:
+          R_MAVEN: ${{ steps.maven.outcome }}
         run: |
+          mkdir -p "$GITHUB_WORKSPACE/salida"
           [ -d target/surefire-reports ] && cp -r target/surefire-reports "$GITHUB_WORKSPACE/salida/surefire-reports" || true
           [ -d target/site/jacoco ] && cp -r target/site/jacoco "$GITHUB_WORKSPACE/salida/jacoco" || true
           if [ -f target/site/jacoco/jacoco.csv ]; then
             awk -F, 'NR>1 {m+=$4; c+=$5} END {t=m+c; p=(t>0)?c*100/t:0; printf "Cobertura: %.1f%% (%d de %d instrucciones)\n", p, c, t}' \
               target/site/jacoco/jacoco.csv > "$GITHUB_WORKSPACE/salida/cobertura.txt"
           fi
-          echo "${{ job.status }}" > "$GITHUB_WORKSPACE/salida/estado.txt"
+          echo "maven: $R_MAVEN" > "$GITHUB_WORKSPACE/salida/detalle.txt"
+          if [ "$R_MAVEN" = "success" ]; then ESTADO=success; else ESTADO=failure; fi
+          echo "$ESTADO" > "$GITHUB_WORKSPACE/salida/estado.txt"
+          echo "estado=$ESTADO" >> "$GITHUB_OUTPUT"
 
       - name: Subir reportes de ${{ matrix.ci }}
         if: always()
@@ -151,43 +207,59 @@ jobs:
           path: salida/
           if-no-files-found: warn
 
+      - name: Marcar resultado
+        if: always() && steps.reunir.outputs.estado == 'failure'
+        run: |
+          echo "Hubo pruebas fallidas en ${{ matrix.ci }} (ver maven.txt)"
+          exit 1
+
   # 3. Un único commit con todo, para evitar choques entre jobs
   guardar:
     name: Guardar en tests_historicos
     needs: [preparar, web-ci, maven-ci]
     if: always() && needs.preparar.result == 'success'
     runs-on: ubuntu-latest
+    env:
+      CARPETA: tests_historicos/${{ needs.preparar.outputs.carpeta }}
+      CORTO: ${{ needs.preparar.outputs.corto }}
+      USUARIO: ${{ needs.preparar.outputs.usuario }}
     steps:
       - name: Checkout de main
         uses: actions/checkout@v4
         with:
           ref: main
 
-      # Cada artefacto cae en su propia subcarpeta: api-ci, web-ci, negotiation-ci, reporting-ci
+      # Crea tests_historicos si no existe (y la carpeta del commit si no existe)
+      - name: Verificar o crear carpetas
+        run: |
+          mkdir -p tests_historicos
+          mkdir -p "$CARPETA"
+
+      # Cada artefacto cae en su propia subcarpeta: api-ci, web-ci, notification-ci, reporting-ci
       - name: Descargar reportes
         uses: actions/download-artifact@v4
         with:
-          path: tests_historicos/${{ needs.preparar.outputs.corto }}
+          path: ${{ env.CARPETA }}
 
       - name: Resumen en la ejecución
         run: |
           {
-            echo "## Tests históricos de \`${{ needs.preparar.outputs.corto }}\`"
+            echo "## Tests históricos de \`$CORTO\` (autor: $USUARIO)"
             echo
             echo "| CI | Estado |"
             echo "|---|---|"
-            for d in tests_historicos/${{ needs.preparar.outputs.corto }}/*/; do
+            for d in "$CARPETA"/*/; do
               n=$(basename "$d")
               e=$(cat "$d/estado.txt" 2>/dev/null || echo "sin datos")
               echo "| $n | $e |"
             done
-          } | tee -a "$GITHUB_STEP_SUMMARY" > "tests_historicos/${{ needs.preparar.outputs.corto }}/resumen.md"
+          } | tee -a "$GITHUB_STEP_SUMMARY" > "$CARPETA/resumen.md"
 
       - name: Commit y push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add tests_historicos
-          git commit -m "chore: tests históricos del commit ${{ needs.preparar.outputs.corto }} [skip ci]" || exit 0
+          git commit -m "chore: tests históricos del commit $CORTO de $USUARIO [skip ci]" || exit 0
           git pull --rebase origin main
           git push origin HEAD:main

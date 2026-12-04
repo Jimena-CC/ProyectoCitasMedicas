@@ -5,10 +5,12 @@ on:
     branches: [ main, develop ]
     paths:
       - 'web/**'
+      - ".github/workflows/web-ci.yml"
   pull_request:
     branches: [ main, develop ]
     paths:
       - 'web/**'
+      - ".github/workflows/web-ci.yml"
 
 jobs:
   build-web:
