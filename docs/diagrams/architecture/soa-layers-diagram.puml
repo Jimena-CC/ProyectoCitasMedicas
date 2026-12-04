@@ -1,0 +1,201 @@
+@startuml
+title <b><size:16><color:#0F3D7A>Arquitectura por Capas SOA — MediCitas</color></size></b>\n<size:11><color:#475569>Clínica Anglo Americana (San Isidro · La Molina)  |  Mapeo completo de los 22 contenedores Docker Compose</color></size>
+
+top to bottom direction
+hide stereotype
+skinparam dpi 150
+skinparam shadowing false
+skinparam componentStyle uml2
+skinparam defaultFontName "Helvetica"
+skinparam defaultFontSize 11
+skinparam defaultTextAlignment center
+skinparam linetype polyline
+skinparam nodesep 30
+skinparam ranksep 45
+skinparam padding 7
+skinparam roundcorner 8
+skinparam ArrowColor #334155
+skinparam ArrowThickness 2
+skinparam ArrowFontSize 10
+skinparam ArrowFontColor #1E293B
+
+skinparam rectangle<<layer>> {
+  BorderStyle dashed
+  BorderThickness 1.5
+  BorderColor #1D5BB5
+  BackgroundColor #F8FAFC
+  FontColor #0F3D7A
+}
+skinparam rectangle<<pillar>> {
+  BorderStyle dashed
+  BorderThickness 1.5
+  BorderColor #0F3D7A
+  BackgroundColor #EFF5FC
+  FontColor #0F3D7A
+}
+skinparam rectangle<<client>> {
+  BackgroundColor #FFFFFF
+  BorderColor #1D5BB5
+  BorderThickness 1.3
+  FontColor #0F172A
+}
+skinparam rectangle<<card>> {
+  BackgroundColor #FFFFFF
+  BorderColor #94A3B8
+  FontColor #1E293B
+}
+skinparam usecase {
+  BackgroundColor #ECFDF5
+  BorderColor #0D7A6D
+  BorderThickness 1.2
+  FontColor #064E3B
+}
+skinparam interface {
+  BackgroundColor #FEF3C7
+  BorderColor #B45309
+  BorderThickness 1.3
+  FontColor #78350F
+}
+skinparam component {
+  BackgroundColor #FFFFFF
+  BorderColor #0D7A6D
+  BorderThickness 1.2
+  FontColor #0F172A
+}
+skinparam database {
+  BackgroundColor #EFF6FF
+  BorderColor #1D5BB5
+  BorderThickness 1.2
+  FontColor #0F172A
+}
+skinparam queue {
+  BackgroundColor #FFF7ED
+  BorderColor #C2410C
+  BorderThickness 1.2
+  FontColor #7C2D12
+}
+skinparam cloud {
+  BackgroundColor #F8FAFC
+  BorderColor #64748B
+  BorderThickness 1.2
+  FontColor #334155
+}
+
+rectangle "<b>1. CAPA DE PRESENTACIÓN</b>\n<size:9><color:#64748B>Canales cliente y frontend servido en contenedor</color></size>" as L1 <<layer>> {
+  rectangle "<&monitor> <b>Kiosko de Autoatención</b>\nMediCitas Kiosko.exe (Host)\n<size:9><color:#475569>JavaFX 21 · AtlantaFX · Paciente</color></size>" as P_KIOSK <<client>>
+  rectangle "<&browser> <b>Backoffice Web (SPA)</b>\n<b>[docker: web-frontend]</b>\n<size:9><color:#475569>React 19 · Vite 8 · Nginx · Personal</color></size>" as P_WEB <<client>>
+  rectangle "<&document> <b>Portal OpenAPI</b>\nSwagger UI (/swagger-ui.html)\n<size:9><color:#475569>Expuesto vía [gateway -> api-service]</color></size>" as P_SWAG <<client>>
+}
+
+rectangle "<b>2. COMPOSICIÓN DE PROCESOS DE NEGOCIO</b>\n<size:9><color:#64748B>Orquestación de procesos clínicos, administrativos y consultas analíticas</color></size>" as L2 <<layer>> {
+  usecase "<b>Autoatención</b>\nIdentificación, Seguro\ny Reserva de Citas" as BP1
+  usecase "<b>Admisión</b>\nVentanilla, Cobertura\ny Gestión Presencial" as BP2
+  usecase "<b>Atención Médica</b>\nAgenda del Día y\nRegistro Asistencia" as BP3
+  usecase "<b>Administración</b>\nUsuarios, Catálogos,\nHorarios y Auditoría" as BP4
+  usecase "<b>Analítica y Reportes</b>\nReportes CSV/XLSX y\nEstado de Notificaciones" as BP5
+}
+
+rectangle "<b>3. CAPA DE SERVICIOS (CONTRATOS SOA)</b>\n<size:9><color:#64748B>Gateway y 3 servicios de negocio contenerizados</color></size>" as L3 <<layer>> {
+  interface "<b>API Gateway</b>\n[gateway]\nNginx 1.28 · /api/v1/**" as S_GW
+  interface "<b>Reporting Service</b>\n[reporting-service]\n/api/v1/admin/reports/**" as S_REP
+  interface "<b>Core Service</b>\n[api-service]\n/api/v1/** · /internal/v1/**" as S_CORE
+  interface "<b>Notification Service</b>\n[notification-service]\nWorker AMQP + dlq-replay\n(sin API pública · disparado por RabbitMQ)" as S_NOTIF
+}
+
+rectangle "<b>4. COMPONENTES EMPRESARIALES</b>\n<size:9><color:#64748B>Lógica de dominio, resiliencia y mensajería (Spring Boot 4 · Java 21)</color></size>" as L4 <<layer>> {
+  component "<b>Reporting (reporting-service)</b>\nReportService · SnapshotStore\nCoreCircuitBreaker (Resilience4j)\nCsvWriter · XlsxWriter (POI)\n<size:9>consume appointment.*.v1</size>" as C_REP
+  component "<b>Core Domain (api-service)</b>\nPatient · Catalog · Schedule\nAppointment · FrontDesk\nDoctor · Admin · Audit · JWT" as C_CORE
+  component "<b>Outbox & Internos (api-service)</b>\nOutboxPublisher\nAppointmentEventPublisher\nInternalReporting / Notification" as C_OUTBOX
+  component "<b>Worker (notification-service)</b>\nNotificationConsumer\nDispatchHandler (Idempotente)\nDlqReplay · TraceContext\n<size:9>consume notification.dispatch.v1</size>" as C_NOTIF
+}
+
+rectangle "<b>5. SISTEMAS OPERACIONALES</b>\n<size:9><color:#64748B>Persistencia autónoma (3 PostgreSQL 15), Broker AMQP y Externos</color></size>" as L5 <<layer>> {
+  database "<b>[reporting-db]</b>\nreporting\n<size:9>(Snapshots + Event Journal)</size>" as O_DB2
+  database "<b>[postgres-db]</b>\ncitas_medicas_db\n<size:9>(V1–V4 + Triggers Outbox)</size>" as O_DB1
+  queue "<b>[rabbitmq]</b>\nRabbitMQ 4.1\nmedicitas.events + DLQs\n<size:9>consumen Reporting y Notification</size>" as O_MQ
+  database "<b>[notification-db]</b>\nnotifications\n<size:9>(dispatch_receipt)</size>" as O_DB3
+  cloud "<b>Proveedor Mensajería</b>\nSMS / Email\n<size:9>(Simulado Dev · Prod)</size>" as O_EXT
+}
+
+rectangle "<b>ARQUITECTURA DE INTEGRACIÓN</b>" as PILLAR_INT <<pillar>> {
+  rectangle "<&transfer> <b>Gateway [gateway]</b>\nNginx 1.28 · /api/v1 y SPA\nBloqueo /internal/ y /actuator/*\nCabecera X-Request-ID" as I1 <<card>>
+  rectangle "<&envelope-closed> <b>Bus AMQP [rabbitmq]</b>\nTriggers PL/pgSQL -> Outbox\nQuorum Queues (limit=5)\nDead Letter Queues (DLQ)" as I2 <<card>>
+  rectangle "<&document> <b>Contratos JSON v1</b>\nnotification.dispatch.v1\nappointment.*.v1 (sin PII sensible)\nnotification-outcome-v1\nreporting-snapshot-v1" as I3 <<card>>
+  rectangle "<&cog> <b>Resiliencia</b>\nCircuit Breaker reporting-core\n(10 calls · 50% · 30s)\nTimeouts 3s/10s · Idempotency" as I4 <<card>>
+}
+
+rectangle "<b>CALIDAD DE SERVICIO, SEGURIDAD Y GOBIERNO</b>" as PILLAR_QOS <<pillar>> {
+  rectangle "<&lock-locked> <b>Seguridad por Capas</b>\nJWT HS256 + RBAC vivo\nX-Internal-Token · TLS (tls.yml)\nRedes internal · Ley 29733" as Q1 <<card>>
+  rectangle "<&bell> <b>Métricas y Alertas (6 cont.)</b>\n<b>[prometheus]</b> + <b>[alertmanager]</b>\n<b>[postgres-exporter]</b>\n<b>[reporting-postgres-exporter]</b>\n<b>[notification-postgres-exporter]</b>\n<b>[nginx-exporter]</b>" as Q2 <<card>>
+  rectangle "<&eye> <b>Logs, Trazas y UI (4 cont.)</b>\n<b>[grafana]</b> (3 Dashboards)\n<b>[alloy]</b> -> <b>[loki]</b> (Logs 7d)\n<b>[tempo]</b> (Trazas OTLP 48h)" as Q3 <<card>>
+  rectangle "<&wrench> <b>Operación, Perfiles y CI (3 cont.)</b>\n<b>[adminer]</b> (tools) · <b>[k6]</b> (load)\n<b>[cadvisor]</b> (monitoring)\nbackup-soa.py · restore-check.py\nsmoke/fault-soa · GitHub Actions" as Q4 <<card>>
+}
+
+' ======== ORDEN IZQUIERDA-DERECHA DENTRO DE CADA CAPA ========
+P_KIOSK -[hidden]right-> P_WEB
+P_WEB -[hidden]right-> P_SWAG
+
+BP1 -[hidden]right-> BP2
+BP2 -[hidden]right-> BP3
+BP3 -[hidden]right-> BP4
+BP4 -[hidden]right-> BP5
+
+C_REP -[hidden]right-> C_CORE
+C_CORE -[hidden]right-> C_OUTBOX
+C_OUTBOX -[hidden]right-> C_NOTIF
+
+O_DB2 -[hidden]right-> O_DB1
+O_DB1 -[hidden]right-> O_MQ
+O_MQ -[hidden]right-> O_DB3
+O_DB3 -[hidden]right-> O_EXT
+
+I1 -[hidden]right-> I2
+I2 -[hidden]right-> I3
+I3 -[hidden]right-> I4
+
+Q1 -[hidden]right-> Q2
+Q2 -[hidden]right-> Q3
+Q3 -[hidden]right-> Q4
+
+' ======== 1 -> 2 : Presentación solicita procesos ========
+P_KIOSK -[#1D5BB5]down-> BP1 : solicita
+P_WEB -[#1D5BB5]down-> BP2
+P_WEB -[#1D5BB5]down-> BP3
+P_WEB -[#1D5BB5]down-> BP4
+P_WEB -[#1D5BB5]down-> BP5
+
+' ======== 2 -> 3 : Todos los procesos entran por el Gateway ========
+BP1 -[#475569]down-> S_GW
+BP2 -[#475569]down-> S_GW
+BP3 -[#475569]down-> S_GW
+BP4 -[#475569]down-> S_GW
+BP5 -[#475569]down-> S_GW : REST /api/v1
+
+' ======== Capa 3 : Gateway enruta; dependencias internas ========
+S_GW -[#B45309]down-> S_REP : enruta /api/v1/admin/reports
+S_GW -[#B45309]down-> S_CORE : enruta /api/v1
+S_REP -[#B45309,dashed]right-> S_CORE : snapshot interno
+S_NOTIF -[#B45309,dashed]left-> S_CORE : outcome interno
+
+' ======== 3 -> 4 : Servicios delegan en sus componentes ========
+S_REP -[#0D7A6D]down-> C_REP : delega
+S_CORE -[#0D7A6D]down-> C_CORE
+S_CORE -[#0D7A6D]down-> C_OUTBOX
+S_NOTIF -[#0D7A6D]down-> C_NOTIF
+
+' ======== 4 -> 5 : Componentes persisten y publican ========
+C_REP -[#1D5BB5]down-> O_DB2 : persiste
+C_CORE -[#1D5BB5]down-> O_DB1 : persiste
+C_OUTBOX -[#C2410C]down-> O_MQ : publica
+C_NOTIF -[#1D5BB5]down-> O_DB3 : persiste
+C_NOTIF -[#64748B,dashed]down-> O_EXT : SMS / Email
+
+' ======== Franjas transversales (bandas bajo la capa 5) ========
+O_DB1 -[hidden]down-> I1
+I1 -[hidden]down-> Q1
+
+legend bottom
+  <size:10><b>Contenedores Docker (22):</b>  Presentación/Servicios (5) + Datos/Broker (4) + Observabilidad/Alertas (10) + Opcionales (3)</size>
+  <size:10><b>Flechas:</b>  <color:#1D5BB5>━━</color> Presentación / persistencia   <color:#0D7A6D>━━</color> Delegación   <color:#B45309>━━</color> Gateway   <color:#C2410C>━━</color> Publicación AMQP   <color:#B45309>┄┄</color> Llamada interna   <color:#64748B>┄┄</color> Proveedor externo</size>
+endlegend
+@enduml
