@@ -157,6 +157,12 @@ public class DemoDataLoader implements ApplicationRunner {
     private final AppointmentHistoryRepository appointmentHistoryRepository;
     private final NotificationRepository notificationRepository;
     private final AppUserRepository appUserRepository;
+    @Value("${clinic.demo.admin-password:admin123}")
+    private String demoAdminPassword = ADMIN_PASSWORD;
+    @Value("${clinic.demo.front-desk-password:admision123}")
+    private String demoFrontDeskPassword = FRONT_DESK_PASSWORD;
+    @Value("${clinic.demo.doctor-password:doctor123}")
+    private String demoDoctorPassword = DOCTOR_PASSWORD;
     private final PasswordEncoder passwordEncoder;
     private final Clock clock;
 
@@ -329,12 +335,8 @@ public class DemoDataLoader implements ApplicationRunner {
         // Issue #46: citas pasadas ya cerradas para que los reportes de demostración tengan cifras
         createPastAppointmentsForReports(doctors, fillers, sanIsidro, laMolina, frontDesk, today, generator, usedCodes);
 
-        logger.info("Datos de demostración cargados: 2 sedes, {} especialidades, {} médicos, {} cupos ({} ocupados). "
-                        + "Pacientes demo: DNI {} (Rímac · Red Médica, cita {}) y DNI {} (particular). "
-                        + "Usuarios: {} / {} (ADMIN), {} / {} (FRONT_DESK) y {}<apellido> / {} (DOCTOR).",
-                specialties.size(), doctors.size(), slots.size(), appointments.size(), DNI_LUCIA,
-                LUCIA_APPOINTMENT_CODE, DNI_DIEGO, ADMIN_USERNAME, ADMIN_PASSWORD, FRONT_DESK_USERNAME,
-                FRONT_DESK_PASSWORD, DOCTOR_USERNAME_PREFIX, DOCTOR_PASSWORD);
+        logger.info("Datos de demostración cargados: {} especialidades, {} médicos, {} cupos, {} citas.",
+                specialties.size(), doctors.size(), slots.size(), appointments.size());
     }
 
     /**
@@ -346,11 +348,11 @@ public class DemoDataLoader implements ApplicationRunner {
      */
     private AppUser createUsers(List<Doctor> doctors) {
         List<AppUser> users = new ArrayList<>();
-        users.add(new AppUser(ADMIN_USERNAME, passwordEncoder.encode(ADMIN_PASSWORD), UserRole.ADMIN, null));
-        AppUser frontDesk = new AppUser(FRONT_DESK_USERNAME, passwordEncoder.encode(FRONT_DESK_PASSWORD),
+        users.add(new AppUser(ADMIN_USERNAME, passwordEncoder.encode(demoAdminPassword), UserRole.ADMIN, null));
+        AppUser frontDesk = new AppUser(FRONT_DESK_USERNAME, passwordEncoder.encode(demoFrontDeskPassword),
                 UserRole.FRONT_DESK, null);
         users.add(frontDesk);
-        String doctorHash = passwordEncoder.encode(DOCTOR_PASSWORD);
+        String doctorHash = passwordEncoder.encode(demoDoctorPassword);
         for (Doctor doctor : doctors) {
             users.add(new AppUser(doctorUsername(doctor), doctorHash, UserRole.DOCTOR, doctor));
         }

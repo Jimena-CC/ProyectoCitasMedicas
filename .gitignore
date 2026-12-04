@@ -6,6 +6,7 @@ api/logs/
 api/.mvn/wrapper/maven-wrapper.jar
 desktop/target/
 desktop/build/
+services/*/target/
 *.class
 *.jar
 *.war
@@ -17,6 +18,9 @@ desktop/build/
 web/node_modules/
 web/dist/
 web/dist-ssr/
+web/coverage/
+web/playwright-report/
+web/test-results/
 web/*.local
 
 # Logs específicos del entorno web
@@ -87,3 +91,5 @@ desktop/src/main/resources/application-local.properties
 *.sql.bak
 *.dump
 data-pg/
+/backups/
+/secrets/

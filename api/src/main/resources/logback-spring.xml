@@ -3,18 +3,18 @@
   Configuración de Logback de la API (la usa Spring Boot por llamarse logback-spring.xml).
 
   - Consola: siempre, con el formato por defecto de Spring Boot.
-  - Archivo rotativo: solo con el perfil "postgres" (docker compose). Se guarda en ${LOG_DIR} (por defecto ./logs),
-    rota por día y por tamaño, y conserva 14 días. Si la carpeta no se puede escribir, Logback lo informa y la API
-    sigue funcionando solo con la consola.
+  - Archivo rotativo: solo con el perfil opcional "file-logging". Se guarda en ${LOG_DIR} (por defecto ./logs),
+    rota por día y por tamaño, y conserva 14 días. Requiere un directorio escribible.
   - No se registran contraseñas, tokens ni datos de salud: los mensajes de la API solo llevan identificadores.
 -->
 <configuration>
     <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <property name="CONSOLE_LOG_PATTERN" value="%d{ISO8601} %-5level [requestId=%X{requestId:-} trace_id=%X{trace_id:-} span_id=%X{span_id:-}] %logger{36} - %msg%n"/>
     <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
 
     <property name="LOG_DIR" value="${LOG_DIR:-logs}"/>
 
-    <springProfile name="postgres">
+    <springProfile name="file-logging">
         <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
             <file>${LOG_DIR}/medicitas-api.log</file>
             <encoder>
@@ -30,12 +30,12 @@
         </appender>
     </springProfile>
 
-    <root level="INFO">
-        <appender-ref ref="CONSOLE"/>
-        <springProfile name="postgres">
-            <appender-ref ref="FILE"/>
-        </springProfile>
-    </root>
+    <springProfile name="!file-logging">
+        <root level="INFO"><appender-ref ref="CONSOLE"/></root>
+    </springProfile>
+    <springProfile name="file-logging">
+        <root level="INFO"><appender-ref ref="CONSOLE"/><appender-ref ref="FILE"/></root>
+    </springProfile>
 
     <!-- El código propio registra en INFO; Hibernate y Spring Security solo avisos y errores. -->
     <logger name="com.medicitas" level="INFO"/>

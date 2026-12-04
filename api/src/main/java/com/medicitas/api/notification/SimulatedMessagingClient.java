@@ -26,12 +26,11 @@ public class SimulatedMessagingClient implements MessagingClient {
     @Override
     public String send(OutgoingMessage message) throws MessagingException {
         if (simulateFailure.get()) {
-            logger.warn("Proveedor simulado rechazó el {} para {}", message.channel(), mask(message.destination()));
+            logger.warn("Proveedor simulado rechazó el canal {}", message.channel());
             throw new MessagingException("El proveedor de mensajería no respondió (falla simulada).");
         }
         String messageId = "SIM-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
-        logger.info("Mensaje {} enviado por {} a {}: {}", messageId, message.channel(), mask(message.destination()),
-                message.subject());
+        logger.info("Mensaje {} enviado por {}", messageId, message.channel());
         return messageId;
     }
 

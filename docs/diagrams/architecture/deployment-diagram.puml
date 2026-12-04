@@ -1,15 +1,30 @@
 @startuml
-title Diagrama de Despliegue - MediCitas Anglo (9.4 Plan de Despliegue)
+title <b><size:15><color:#0F3D7A>Diagrama de Despliegue Básico — MediCitas Anglo (9.4 Plan de Despliegue)</color></size></b>\n<size:11><color:#475569>Vista General de Nodos, Servicios SOA Separados, Persistencia Autónoma y Respaldos</color></size>
 
+top to bottom direction
+skinparam dpi 150
 skinparam componentStyle rectangle
 skinparam shadowing false
+skinparam defaultFontName "Helvetica"
+skinparam defaultFontSize 11
 skinparam defaultTextAlignment center
 skinparam roundCorner 8
+skinparam linetype polyline
+skinparam nodesep 28
+skinparam ranksep 38
 skinparam ArrowColor #374151
+skinparam ArrowThickness 1.5
+skinparam ArrowFontSize 10
 
 skinparam node {
   BackgroundColor #FFFFFF
   BorderColor #4B5563
+}
+skinparam package {
+  BorderColor #64748B
+  BorderStyle dashed
+  FontColor #0F3D7A
+  FontStyle bold
 }
 skinparam artifact {
   BackgroundColor #F9FAFB
@@ -19,13 +34,17 @@ skinparam database {
   BackgroundColor #EFF6FF
   BorderColor #1D4ED8
 }
+skinparam queue {
+  BackgroundColor #FFF7ED
+  BorderColor #C2410C
+}
 
 ' ========================================================
-' DISPOSITIVOS CLIENTES
+' DISPOSITIVOS CLIENTES (HOST / RED LAN)
 ' ========================================================
 node "Estación Kiosko\n<<device>>" as KIOSK_DEV {
-  node "Sistema Operativo Windows 10/11\n<<execution environment>>" as WIN_OS {
-    artifact "MediCitas Kiosko.exe\n<<artifact>>\n(Instalador jpackage / JRE 21)" as KIOSK_EXE
+  node "Windows 10/11 (JRE 21 embebido)\n<<execution environment>>" as WIN_OS {
+    artifact "MediCitas Kiosko.exe\n<<artifact>>\n(jpackage + setup-kiosk.ps1)" as KIOSK_EXE
     component "Cliente Kiosko Autoservicio\n(JavaFX 21 + HttpClient JDK 21)" as KIOSK_APP
     KIOSK_EXE ..> KIOSK_APP : <<manifest>>
   }
@@ -33,60 +52,113 @@ node "Estación Kiosko\n<<device>>" as KIOSK_DEV {
 
 node "Estación de Trabajo Personal\n<<device>>" as STAFF_DEV {
   node "Navegador Web (Chrome / Edge / Firefox)\n<<execution environment>>" as BROWSER {
-    artifact "Cliente Web Backoffice\n<<artifact>>\n(SPA React 19 + TypeScript)" as WEB_SPA
+    artifact "Cliente Web Backoffice\n<<artifact>>\n(SPA React 19 + TypeScript + JWT)" as WEB_SPA
   }
 }
 
 ' ========================================================
-' SERVIDOR DE APLICACIONES
+' SERVIDOR DE APLICACIONES (DOCKER ENGINE)
 ' ========================================================
 node "Servidor de Aplicaciones (Linux Host)\n<<device>>" as SERVER_DEV {
 
-  node "Docker Engine / Docker Compose\n<<execution environment>>" as DOCKER_ENGINE {
+  node "Docker Engine / Docker Compose\n<<execution environment>>\n(docker-compose.yml + tls.yml opcional)" as DOCKER_ENGINE {
 
-    node "Contenedor: web-frontend\n<<execution environment>>\n(Puerto host 3000 -> 80)" as CONT_WEB {
-      artifact "Servidor Nginx 1.25 Alpine\n<<artifact>>" as NGINX_ART
-      artifact "Archivos Estáticos (/usr/share/nginx/html)\n<<artifact>>" as DIST_ART
-      NGINX_ART ..> DIST_ART : sirve
-    }
+    ' ---- 1. ENTRADA Y FRONTEND ----
+    package "1. Entrada y Presentación [Red: app]" as PKG_EDGE #EFF6FF {
+      node "Contenedor: gateway\n<<execution environment>>\n(127.0.0.1:3000 -> 80 | TLS :3443 -> 443)" as CONT_GW {
+        artifact "Nginx 1.28 Alpine\n<<artifact>>\n(API Gateway · Bloquea /internal/)" as GW_ART
+      }
 
-    node "Contenedor: api-service\n<<execution environment>>\n(Puerto host 8080 -> 8080)" as CONT_API {
-      node "Eclipse Temurin JRE 21 Alpine\n<<execution environment>>" as JRE_ENV {
-        artifact "app.jar\n<<artifact>>\n(Spring Boot 3.4 REST API)" as API_JAR
+      node "Contenedor: web-frontend\n<<execution environment>>\n(Interno :80 · web/Dockerfile)" as CONT_WEB {
+        artifact "Nginx Alpine-Slim + web/dist/\n<<artifact>>\n(SPA React 19)" as DIST_ART
       }
     }
 
-    node "Contenedor: postgres-db\n<<execution environment>>\n(Puerto host 5432 -> 5432)" as CONT_DB {
-      database "PostgreSQL 15 Alpine\n<<database system>>" as PG_SGBD {
-        database "citas_medicas_db" as DB_NAME
+    ' ---- 2. SERVICIOS SOA SEPARADOS ----
+    package "2. Servicios de Negocio Separados (JRE 21 Alpine + OpenTelemetry)" as PKG_SVC #F0FDF4 {
+      node "Contenedor: reporting-service\n<<execution environment>>\n(Interno :8080 / :8082)" as CONT_REP {
+        artifact "medicitas-reporting.jar\n<<artifact>>\n(reporting-service/Dockerfile · Resilience4j)" as REP_JAR
+      }
+
+      node "Contenedor: api-service (Core)\n<<execution environment>>\n(Interno :8080 / :8082)" as CONT_API {
+        artifact "medicitas-api.jar\n<<artifact>>\n(api/Dockerfile · Spring Boot 4.1 · Outbox)" as API_JAR
+      }
+
+      node "Contenedor: notification-service\n<<execution environment>>\n(Interno :8082 · Worker AMQP)" as CONT_NOTIF {
+        artifact "notification-worker.jar\n<<artifact>>\n(notification-service/Dockerfile · dlq-replay)" as NOTIF_JAR
       }
     }
+
+    ' ---- 3. PERSISTENCIA AUTÓNOMA Y BROKER ----
+    package "3. Persistencia Autónoma (PostgreSQL 15) y Mensajería" as PKG_DATA #F8FAFC {
+      node "Contenedor: reporting-db\n<<execution environment>>\n(Interno :5432 · red internal)" as CONT_DB_REP {
+        database "PostgreSQL 15\n<<database system>>\nreporting" as DB_REP
+      }
+
+      node "Contenedor: postgres-db (Core)\n<<execution environment>>\n(127.0.0.1:5432 · red data)" as CONT_DB_CORE {
+        database "PostgreSQL 15\n<<database system>>\ncitas_medicas_db" as DB_CORE
+      }
+
+      node "Contenedor: rabbitmq\n<<execution environment>>\n(AMQP :5672 | UI :15672)" as CONT_MQ {
+        queue "RabbitMQ 4.1\n<<message broker>>\nmedicitas.events + DLQs\n(consumen Reporting y Notification)" as MQ_ART
+      }
+
+      node "Contenedor: notification-db\n<<execution environment>>\n(Interno :5432 · red internal)" as CONT_DB_NOTIF {
+        database "PostgreSQL 15\n<<database system>>\nnotifications" as DB_NOTIF
+      }
+    }
+
+    ' ---- 4. OBSERVABILIDAD COMPACTA ----
+    node "Stack Observabilidad y Alertas [Red: monitor]\n<<execution environment>>\n(Prometheus :9090 · Alertmanager :9093 · Grafana :3001 · Loki/Alloy · Tempo · Exporters)" as CONT_OBS #FEF2F2
   }
 
+  ' ---- ALMACENAMIENTO DEL HOST ----
   node "Sistema de Archivos del Host\n<<device>>" as STORAGE_HOST {
-    artifact "Volumen Docker: postgres_data\n<<file system>>\n(/var/lib/postgresql/data)" as VOL_DATA
+    artifact "Volúmenes Docker Persistentes\n<<file system>>\npostgres_data · reporting_data · notification_data · rabbitmq_data" as VOL_DATA
+    artifact "Respaldos Lógicos (backups/<fecha>/)\n<<file system>>\nscripts/backup-soa.py + restore-check.py (3 .dump + SHA-256)" as HOST_BKP
   }
 }
+
+' ========================================================
+' ORDENAMIENTO HORIZONTAL (SIN CRUCES)
+' ========================================================
+KIOSK_DEV -[hidden]right-> STAFF_DEV
+CONT_GW -[hidden]right-> CONT_WEB
+CONT_DB_REP -[hidden]right-> CONT_DB_CORE
+CONT_DB_CORE -[hidden]right-> CONT_MQ
+CONT_MQ -[hidden]right-> CONT_DB_NOTIF
+VOL_DATA -[hidden]right-> HOST_BKP
 
 ' ========================================================
 ' RUTAS DE COMUNICACIÓN Y PROTOCOLOS
 ' ========================================================
-KIOSK_DEV -- SERVER_DEV : <<protocol: HTTP/JSON>>\nTCP :8080\n(Endpoints de autoatención)
+KIOSK_DEV -[#1D5BB5]down-> CONT_GW : <<protocol: HTTP/HTTPS JSON>>\nTCP :3000 / :3443 (/api/v1)
+STAFF_DEV -[#1D5BB5]down-> CONT_GW : <<protocol: HTTP/HTTPS + JWT>>\nTCP :3000 / :3443 (SPA + API)
 
-STAFF_DEV -- SERVER_DEV : <<protocol: HTTP>>\nTCP :3000\n(Descarga de la SPA web)
+CONT_GW -[#1D5BB5]right-> CONT_WEB : <<HTTP :80>>\n(/)
+CONT_GW -[#B45309]down-> CONT_REP : <<HTTP :8080>>\n/api/v1/admin/reports/**
+CONT_GW -[#B45309]down-> CONT_API : <<HTTP :8080>>\n/api/v1/**
 
-STAFF_DEV -- SERVER_DEV : <<protocol: HTTP/JSON>>\nTCP :8080\n(API REST con JWT y CORS)
+CONT_REP -[#B45309,dashed]right-> CONT_API : <<HTTP interno>>\nsnapshot (CB)
+CONT_NOTIF -[#B45309,dashed]left-> CONT_API : <<HTTP interno>>\noutcome (Token)
 
-CONT_API -- CONT_DB : <<protocol: JDBC/TCP>>\nTCP :5432\n(depends_on: service_healthy)
+CONT_REP -[#1D5BB5]down-> CONT_DB_REP : <<JDBC :5432>>
+CONT_API -[#1D5BB5]down-> CONT_DB_CORE : <<JDBC :5432>>
+CONT_API -[#C2410C]down-> CONT_MQ : <<AMQP :5672>>\nOutbox
+CONT_NOTIF -[#1D5BB5]down-> CONT_DB_NOTIF : <<JDBC :5432>>
 
-CONT_DB -- VOL_DATA : <<bind mount>>\n(Persistencia en disco)
+CONT_DB_CORE -[hidden]down-> CONT_OBS
+CONT_OBS -[#64748B,dashed]up-> PKG_SVC : <<métricas :8082 / OTLP / logs>>
+CONT_OBS -[hidden]down-> VOL_DATA
+PKG_DATA -[#475569]down-> VOL_DATA : <<volume mount>>
+PKG_DATA .[#B45309].> HOST_BKP : <<pg_dump / pg_restore>>
 
 legend bottom
-  == Especificación de Despliegue Real ==
-  • **Servidor Central:** Docker Compose orquesta 3 contenedores sobre una red tipo bridge interna.
-  • **Persistencia:** Volumen `postgres_data` montado en el contenedor de PostgreSQL para preservar los datos.
-  • **Kiosko Autoservicio:** PC Windows ejecutando el binario nativo empaquetado con `jpackage`.
-  • **Personal de Admisión / Médicos:** Acceso por navegador web a la SPA (puerto 3000) y llamadas asíncronas a la API (puerto 8080).
+  == Especificación de Despliegue Real (Vista Básica) ==
+  • **Punto Único de Entrada:** Kiosko y Backoffice Web ingresan únicamente por `gateway` (Nginx `:3000` / TLS `:3443`); los puertos Java `:8080` y `:8082` son internos.
+  • **Servicios Separados:** `api-service` (Core), `reporting-service` y `notification-service` operan en contenedores Java 21 independientes, desacoplados con RabbitMQ y contratos internos.
+  • **Persistencia Autónoma y Respaldos:** 3 instancias PostgreSQL 15 aisladas (`postgres-db`, `reporting-db`, `notification-db`) con volúmenes persistentes y copias SHA-256 (`backup-soa.py`).
+  • **Complemento:** Capas lógicas en `soa-layers-diagram.puml` y detalle técnico completo en el Diagrama de Despliegue Específico.
 endlegend
 
 @enduml

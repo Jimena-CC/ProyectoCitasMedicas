@@ -1,0 +1,57 @@
+name: Reporting Service CI
+
+on:
+  push:
+    branches: [ main, develop ]
+    paths:
+      - 'services/reporting-service/**'
+      - ".github/workflows/reporting-service-ci.yml"
+  pull_request:
+    branches: [ main, develop ]
+    paths:
+      - 'services/reporting-service/**'
+      - ".github/workflows/reporting-service-ci.yml"
+
+jobs:
+  test-reporting:
+    name: Verificar y Probar Reporting Service
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: services/reporting-service
+
+    steps:
+      # 1. Trae el código del repositorio
+      - name: Checkout del código
+        uses: actions/checkout@v4
+
+      # 2. Configurar Java 21 (java.version del pom.xml) con caché de Maven
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+          cache-dependency-path: services/reporting-service/pom.xml
+
+      # 3. Descargar dependencias de Maven
+      - name: Instalar dependencias
+        run: mvn -B -ntp dependency:go-offline
+
+      # 4. Verificación de compilación (equivalente a lint + typecheck en Java)
+      - name: Compilar código fuente y de pruebas
+        run: mvn -B -ntp clean test-compile
+
+      # 5. Pruebas unitarias (JUnit + AssertJ) y cobertura con JaCoCo
+      - name: Ejecutar Pruebas (JUnit + JaCoCo)
+        run: mvn -B -ntp test
+
+      # 6. Publicar reporte de cobertura como artefacto
+      - name: Subir reporte de cobertura (JaCoCo)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report-reporting
+          path: services/reporting-service/target/site/jacoco/
+          if-no-files-found: ignore

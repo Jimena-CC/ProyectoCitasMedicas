@@ -5,10 +5,12 @@ on:
     branches: [ main, develop ]
     paths:
       - 'web/**'
+      - ".github/workflows/web-ci.yml"
   pull_request:
     branches: [ main, develop ]
     paths:
       - 'web/**'
+      - ".github/workflows/web-ci.yml"
 
 jobs:
   build-web:
@@ -44,9 +46,20 @@ jobs:
       - name: Verificar Tipos
         run: npm run typecheck
 
-      # 6. Compilar el sitio estático inyectando variables dummy de entorno para el build
+      # 6. Pruebas unitarias y cobertura con Vitest
+      - name: Ejecutar Pruebas Unitarias (Vitest)
+        run: npm run test:coverage
+
+      # 7. Compilar el sitio estático inyectando variables dummy de entorno para el build
       - name: Compilar Sitio
         env:
           VITE_API_URL: https://api.tudominio.com/api/v1
           VITE_IDLE_MINUTES: 30
         run: npm run build
+
+      # 8. Pruebas E2E con Playwright
+      - name: Instalar navegador Playwright (Chromium)
+        run: npx playwright install --with-deps chromium
+
+      - name: Ejecutar Pruebas E2E (Playwright)
+        run: npm run test:e2e

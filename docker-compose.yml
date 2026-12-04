@@ -1,70 +1,553 @@
 services:
   postgres-db:
-    image: postgres:15-alpine
-    container_name: citas_postgres
     restart: unless-stopped
+    image: postgres:15-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-citas_medicas_db}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgrespassword}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
     ports:
-      - "5432:5432"
+    - 127.0.0.1:${POSTGRES_PORT:-5432}:5432
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+    - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-citas_medicas_db}"]
+      test:
+      - CMD-SHELL
+      - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
       interval: 5s
       timeout: 5s
-      retries: 10
-
+      retries: 15
+    networks:
+    - data
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
   api-service:
+    restart: unless-stopped
+    image: medicitas-api:dev
     build:
       context: ./api
-      dockerfile: Dockerfile
-    container_name: citas_api
-    restart: unless-stopped
-    ports:
-      - "8080:8080"
     environment:
-      SPRING_PROFILES_ACTIVE: postgres
+      SPRING_PROFILES_ACTIVE: postgres,compose,broker,broker-publisher
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-db:5432/${POSTGRES_DB:-citas_medicas_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgrespassword}
-      
-      SECURITY_JWT_SECRET: ${SECURITY_JWT_SECRET:?Define SECURITY_JWT_SECRET en el .env}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en
+        .env}
+      SECURITY_JWT_SECRET: ${SECURITY_JWT_SECRET:?Define SECURITY_JWT_SECRET en .env}
       SECURITY_JWT_EXPIRATION_MINUTES: ${SECURITY_JWT_EXPIRATION_MINUTES:-480}
-      SECURITY_CORS_ALLOWED_ORIGINS: ${SECURITY_CORS_ALLOWED_ORIGINS:-http://localhost:3000}
-      SECURITY_AUDIT_TRUST_FORWARDED_FOR: ${SECURITY_AUDIT_TRUST_FORWARDED_FOR:-false}
-      
+      SECURITY_CORS_ALLOWED_ORIGINS: ${SECURITY_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000}
+      SECURITY_AUDIT_TRUST_FORWARDED_FOR: 'true'
+      MANAGEMENT_SERVER_PORT: '8082'
+      CLINIC_SERVICE_ROLE: core
+      CLINIC_REPORTS_ENABLED: 'false'
+      CLINIC_MESSAGING_JOB_ENABLED: 'false'
+      CLINIC_DEMO_DATA: ${CLINIC_DEMO_DATA:-true}
+      SPRING_APPLICATION_NAME: medicitas-core
+      CLINIC_DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-admin123}
+      CLINIC_DEMO_FRONT_DESK_PASSWORD: ${DEMO_FRONT_DESK_PASSWORD:-admision123}
+      CLINIC_DEMO_DOCTOR_PASSWORD: ${DEMO_DOCTOR_PASSWORD:-doctor123}
+      BROKER_USERNAME: ${RABBITMQ_USER:-medicitas}
+      BROKER_PASSWORD: ${RABBITMQ_PASSWORD:?Define RABBITMQ_PASSWORD en .env}
+      JAVA_TOOL_OPTIONS: ${OTEL_JAVA_TOOL_OPTIONS:--javaagent:/app/opentelemetry-javaagent.jar}
+      OTEL_SERVICE_NAME: medicitas-core
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_SAMPLE_RATE:-1.0}
+      OTEL_INSTRUMENTATION_COMMON_DB_STATEMENT_SANITIZER_ENABLED: 'true'
+      OTEL_INSTRUMENTATION_MESSAGING_EXPERIMENTAL_RECEIVE_TELEMETRY_ENABLED: 'true'
+      INTERNAL_NOTIFICATION_TOKEN: ${INTERNAL_NOTIFICATION_TOKEN:?Define INTERNAL_NOTIFICATION_TOKEN
+        en .env}
     depends_on:
       postgres-db:
         condition: service_healthy
-
+    healthcheck: &id001
+      test:
+      - CMD
+      - curl
+      - -fsS
+      - http://localhost:8082/actuator/health/readiness
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 12
+    networks:
+    - app
+    - data
+    - monitor
+    - messaging
+    labels:
+      medicitas.logs: 'true'
+    mem_limit: 1024m
+    logging: &id002
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+  reporting-service:
+    restart: unless-stopped
+    image: medicitas-reporting:dev
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://reporting-db:5432/reporting
+      SPRING_DATASOURCE_USERNAME: reporting
+      SPRING_DATASOURCE_PASSWORD: ${REPORTING_DB_PASSWORD:?Define REPORTING_DB_PASSWORD
+        en .env}
+      MANAGEMENT_SERVER_PORT: '8082'
+      SPRING_APPLICATION_NAME: medicitas-reporting
+      JAVA_TOOL_OPTIONS: ${OTEL_JAVA_TOOL_OPTIONS:--javaagent:/app/opentelemetry-javaagent.jar}
+      OTEL_SERVICE_NAME: medicitas-reporting
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_SAMPLE_RATE:-1.0}
+      OTEL_INSTRUMENTATION_COMMON_DB_STATEMENT_SANITIZER_ENABLED: 'true'
+      OTEL_INSTRUMENTATION_MESSAGING_EXPERIMENTAL_RECEIVE_TELEMETRY_ENABLED: 'true'
+      REPORTING_CORE_URL: http://api-service:8080
+      BROKER_USERNAME: ${RABBITMQ_USER:-medicitas}
+      BROKER_PASSWORD: ${RABBITMQ_PASSWORD:?Define RABBITMQ_PASSWORD en .env}
+    depends_on:
+      api-service:
+        condition: service_healthy
+      reporting-db:
+        condition: service_healthy
+    healthcheck: *id001
+    networks:
+    - app
+    - monitor
+    - reporting-data
+    - messaging
+    labels:
+      medicitas.logs: 'true'
+    mem_limit: 1024m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    build:
+      context: ./services/reporting-service
+    security_opt:
+    - no-new-privileges:true
   web-frontend:
+    restart: unless-stopped
     build:
       context: ./web
-      dockerfile: Dockerfile
       args:
-        - VITE_API_URL=${VITE_API_URL:-http://localhost:8080/api/v1}
-        - VITE_IDLE_MINUTES=${VITE_IDLE_MINUTES:-30}
-    container_name: citas_web
+        VITE_API_URL: ${VITE_API_URL:-/api/v1}
+        VITE_IDLE_MINUTES: ${VITE_IDLE_MINUTES:-30}
+    networks:
+    - app
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+  gateway:
     restart: unless-stopped
+    image: nginx:1.28-alpine
     ports:
-      - "3000:80"
+    - 127.0.0.1:${WEB_PORT:-3000}:80
+    volumes:
+    - ./infrastructure/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
-      - api-service
-
+      api-service:
+        condition: service_healthy
+      reporting-service:
+        condition: service_healthy
+      web-frontend:
+        condition: service_started
+    networks:
+    - app
+    - monitor
+    labels:
+      medicitas.logs: 'true'
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
   adminer:
-    image: adminer:latest
-    container_name: citas_adminer
     restart: unless-stopped
+    image: adminer:4.8.1
+    profiles:
+    - tools
     ports:
-      - "8081:8080"
+    - 127.0.0.1:${ADMINER_PORT:-8081}:8080
     environment:
       ADMINER_DEFAULT_SERVER: postgres-db
+    networks:
+    - data
     depends_on:
       postgres-db:
         condition: service_healthy
-
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  prometheus:
+    restart: unless-stopped
+    image: prom/prometheus:v3.5.0
+    ports:
+    - 127.0.0.1:${PROMETHEUS_PORT:-9090}:9090
+    command:
+    - --config.file=/etc/prometheus/prometheus.yml
+    - --storage.tsdb.path=/prometheus
+    - --storage.tsdb.retention.time=15d
+    - --storage.tsdb.retention.size=2GB
+    volumes:
+    - ./infrastructure/prometheus:/etc/prometheus:ro
+    - prometheus_data:/prometheus
+    networks:
+    - monitor
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  grafana:
+    restart: unless-stopped
+    image: grafana/grafana:12.1.1
+    ports:
+    - 127.0.0.1:${GRAFANA_PORT:-3001}:3000
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Define GRAFANA_ADMIN_PASSWORD
+        en .env}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_SECURITY_DISABLE_GRAVATAR: 'true'
+    volumes:
+    - grafana_data:/var/lib/grafana
+    - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+    - ./infrastructure/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks:
+    - monitor
+    depends_on:
+      prometheus:
+        condition: service_started
+      loki:
+        condition: service_started
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  loki:
+    restart: unless-stopped
+    image: grafana/loki:3.5.0
+    command:
+    - -config.file=/etc/loki/config.yml
+    volumes:
+    - ./infrastructure/loki/config.yml:/etc/loki/config.yml:ro
+    - loki_data:/loki
+    networks:
+    - monitor
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  alloy:
+    restart: unless-stopped
+    image: grafana/alloy:v1.10.2
+    command:
+    - run
+    - --server.http.listen-addr=0.0.0.0:12345
+    - --storage.path=/var/lib/alloy/data
+    - /etc/alloy/config.alloy
+    ports:
+    - 127.0.0.1:${ALLOY_PORT:-12345}:12345
+    volumes:
+    - ./infrastructure/alloy/config.alloy:/etc/alloy/config.alloy:ro
+    - alloy_data:/var/lib/alloy/data
+    - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+    - monitor
+    depends_on:
+      loki:
+        condition: service_started
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  postgres-exporter:
+    restart: unless-stopped
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    environment:
+      DATA_SOURCE_URI: postgres-db:5432/${POSTGRES_DB:-citas_medicas_db}?sslmode=disable
+      DATA_SOURCE_USER: ${POSTGRES_USER:-postgres}
+      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+    networks:
+    - data
+    - monitor
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  nginx-exporter:
+    restart: unless-stopped
+    image: nginx/nginx-prometheus-exporter:1.4.2
+    command:
+    - --nginx.scrape-uri=http://gateway:8081/stub_status
+    networks:
+    - monitor
+    depends_on:
+      gateway:
+        condition: service_started
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  alertmanager:
+    restart: unless-stopped
+    image: prom/alertmanager:v0.28.1
+    ports:
+    - 127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093
+    command:
+    - --config.file=/etc/alertmanager/config.yml
+    - --storage.path=/alertmanager
+    volumes:
+    - ./infrastructure/alertmanager/config.yml:/etc/alertmanager/config.yml:ro
+    - alertmanager_data:/alertmanager
+    networks:
+    - monitor
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  notification-service:
+    restart: unless-stopped
+    image: medicitas-notification:dev
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://notification-db:5432/notifications
+      SPRING_DATASOURCE_USERNAME: notifications
+      SPRING_DATASOURCE_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Define NOTIFICATION_DB_PASSWORD
+        en .env}
+      SPRING_APPLICATION_NAME: medicitas-notification
+      BROKER_USERNAME: ${RABBITMQ_USER:-medicitas}
+      BROKER_PASSWORD: ${RABBITMQ_PASSWORD:?Define RABBITMQ_PASSWORD en .env}
+      MESSAGING_SIMULATE_FAILURE: ${MESSAGING_SIMULATE_FAILURE:-false}
+      MESSAGING_RETRY_MINUTES: ${MESSAGING_RETRY_MINUTES:-10}
+      SPRING_PROFILES_ACTIVE: broker,broker-consumer
+      MESSAGING_MAX_ATTEMPTS: ${MESSAGING_MAX_ATTEMPTS:-3}
+      JAVA_TOOL_OPTIONS: ${OTEL_JAVA_TOOL_OPTIONS:--javaagent:/app/opentelemetry-javaagent.jar}
+      OTEL_SERVICE_NAME: medicitas-notification
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_SAMPLE_RATE:-1.0}
+      OTEL_INSTRUMENTATION_COMMON_DB_STATEMENT_SANITIZER_ENABLED: 'true'
+      OTEL_INSTRUMENTATION_MESSAGING_EXPERIMENTAL_RECEIVE_TELEMETRY_ENABLED: 'true'
+      INTERNAL_NOTIFICATION_TOKEN: ${INTERNAL_NOTIFICATION_TOKEN:?Define INTERNAL_NOTIFICATION_TOKEN
+        en .env}
+      INTERNAL_NOTIFICATION_URL: http://api-service:8080/internal/v1/notifications/outcome
+    depends_on:
+      api-service:
+        condition: service_healthy
+      notification-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - curl
+      - -fsS
+      - http://localhost:8082/actuator/health/readiness
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 12
+    networks:
+    - notification-data
+    - monitor
+    - messaging
+    labels:
+      medicitas.logs: 'true'
+    mem_limit: 768m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    build:
+      context: ./services/notification-service
+    security_opt:
+    - no-new-privileges:true
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    restart: unless-stopped
+    hostname: medicitas-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-medicitas}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Define RABBITMQ_PASSWORD en .env}
+    ports:
+    - 127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672
+    volumes:
+    - rabbitmq_data:/var/lib/rabbitmq
+    - ./infrastructure/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+    networks:
+    - messaging
+    - monitor
+    healthcheck:
+      test:
+      - CMD
+      - rabbitmq-diagnostics
+      - -q
+      - ping
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    logging: *id002
+  tempo:
+    image: grafana/tempo:2.8.2
+    restart: unless-stopped
+    user: '0'
+    command:
+    - -config.file=/etc/tempo/config.yml
+    volumes:
+    - ./infrastructure/tempo/config.yml:/etc/tempo/config.yml:ro
+    - tempo_data:/var/tempo
+    networks:
+    - monitor
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  notification-db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: notifications
+      POSTGRES_USER: notifications
+      POSTGRES_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Define NOTIFICATION_DB_PASSWORD
+        en .env}
+    volumes:
+    - notification_data:/var/lib/postgresql/data
+    networks:
+    - notification-data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U notifications -d notifications
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+  reporting-db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reporting
+      POSTGRES_USER: reporting
+      POSTGRES_PASSWORD: ${REPORTING_DB_PASSWORD:?Define REPORTING_DB_PASSWORD en
+        .env}
+    volumes:
+    - reporting_data:/var/lib/postgresql/data
+    networks:
+    - reporting-data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U reporting -d reporting
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+  notification-postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_URI: notification-db:5432/notifications?sslmode=disable
+      DATA_SOURCE_USER: notifications
+      DATA_SOURCE_PASS: ${NOTIFICATION_DB_PASSWORD:?Define NOTIFICATION_DB_PASSWORD
+        en .env}
+    networks:
+    - notification-data
+    - monitor
+    depends_on:
+      notification-db:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  reporting-postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_URI: reporting-db:5432/reporting?sslmode=disable
+      DATA_SOURCE_USER: reporting
+      DATA_SOURCE_PASS: ${REPORTING_DB_PASSWORD:?Define REPORTING_DB_PASSWORD en .env}
+    networks:
+    - reporting-data
+    - monitor
+    depends_on:
+      reporting-db:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+networks:
+  app: {}
+  data: {}
+  monitor: {}
+  messaging: {}
+  notification-data:
+    internal: true
+  reporting-data:
+    internal: true
 volumes:
-  postgres_data:
+  postgres_data: null
+  prometheus_data: null
+  grafana_data: null
+  loki_data: null
+  alloy_data: null
+  alertmanager_data: null
+  rabbitmq_data: null
+  tempo_data: null
+  notification_data: null
+  reporting_data: null

@@ -1,0 +1,266 @@
+@startuml
+title <b><size:15><color:#0F3D7A>Diagrama de Despliegue Específico — MediCitas Anglo (Infraestructura SOA Completa)</color></size></b>\n<size:11><color:#475569>22 Contenedores Docker · 4 Dockerfiles Multi-Stage · 6 Redes · 10 Volúmenes · Alertas · Backups SHA-256 · CI/CD</color></size>
+
+top to bottom direction
+skinparam dpi 150
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Helvetica"
+skinparam defaultFontSize 10
+skinparam defaultTextAlignment center
+skinparam roundCorner 8
+skinparam linetype polyline
+skinparam nodesep 22
+skinparam ranksep 34
+skinparam ArrowColor #374151
+skinparam ArrowThickness 1.4
+skinparam ArrowFontSize 9
+
+skinparam node {
+  BackgroundColor #FFFFFF
+  BorderColor #4B5563
+}
+skinparam package {
+  BorderColor #64748B
+  BorderStyle dashed
+  FontColor #0F3D7A
+  FontStyle bold
+}
+skinparam artifact {
+  BackgroundColor #F9FAFB
+  BorderColor #2563EB
+}
+skinparam database {
+  BackgroundColor #EFF6FF
+  BorderColor #1D4ED8
+}
+skinparam queue {
+  BackgroundColor #FFF7ED
+  BorderColor #C2410C
+}
+skinparam cloud {
+  BackgroundColor #F8FAFC
+  BorderColor #475569
+}
+skinparam note {
+  BackgroundColor #FFFBEB
+  BorderColor #D97706
+  FontColor #78350F
+  FontSize 9
+}
+
+' ========================================================
+' NIVEL 1: DISPOSITIVOS CLIENTES Y OPERACIÓN HOST
+' ========================================================
+package "1. Dispositivos Cliente y Operación en Host (Red LAN — Fuera de Docker)" as PKG_CLI #F8FAFC {
+
+  node "Estación Kiosko\n<<device>>" as KIOSK_DEV {
+    node "Windows 10/11 · JRE 21 (-Xmx256m)\n<<execution environment>>" as WIN_OS {
+      artifact "MediCitas Kiosko.exe\n<<artifact>>\n(jpackage · kiosk-1.0-SNAPSHOT.jar)" as KIOSK_EXE
+      artifact "scripts/setup-kiosk.ps1\n<<artifact>>\nProgramData\\MediCitasKiosk\\kiosk.properties\nTarea Programada (--kiosk)" as KIOSK_CFG
+      component "Cliente JavaFX 21 + AtlantaFX\nHttpClient JDK 21 + Jackson" as KIOSK_APP
+      KIOSK_EXE ..> KIOSK_APP : <<manifest>>
+      KIOSK_CFG ..> KIOSK_APP : configura
+    }
+  }
+
+  node "Estación de Trabajo Personal\n<<device>>" as STAFF_DEV {
+    node "Navegador Web Moderno\n<<execution environment>>" as BROWSER {
+      artifact "SPA Backoffice (React 19 + TS 6)\n<<artifact>>\nJWT Bearer + sessionStorage\nAutologout 30 min" as WEB_SPA
+    }
+  }
+
+  node "Estación Operación TI / DevOps\n<<device>>" as OPS_DEV {
+    node "Navegador + Python 3 CLI + Docker CLI\n<<execution environment>>" as OPS_ENV {
+      component "Consolas Web\nGrafana :3001 · Prometheus :9090\nAlertmanager :9093 · RabbitMQ :15672" as OPS_UI
+      artifact "scripts/backup-soa.py\nscripts/restore-check.py\nscripts/smoke-soa.py · fault-soa.py\n<<artifact>>" as OPS_CLI
+    }
+  }
+}
+
+' ========================================================
+' NIVEL 2: SERVIDOR DE APLICACIONES (DOCKER ENGINE)
+' ========================================================
+node "Servidor de Aplicaciones (Linux Host)\n<<device>>" as SERVER_DEV {
+
+  node "Docker Engine / Docker Compose\n<<execution environment>>\ndocker-compose.yml + overlays: docker-compose.tls.yml · monitoring.yml · load.yml" as DOCKER_ENGINE {
+
+    ' ---- 2A. ENTRADA Y FRONTEND ----
+    package "2A. Perímetro Web y SPA  [Redes: app · monitor]" as PKG_EDGE #EFF6FF {
+      node "Contenedor: gateway\n<<execution environment>>\nnginx:1.28-alpine · no-new-privileges" as CONT_GW {
+        artifact "infrastructure/nginx/nginx.conf\n(o nginx-tls.conf · TLS 1.2/1.3)\n<<artifact>>" as GW_CFG
+        component "HTTP 127.0.0.1:3000 -> 80\nHTTPS 127.0.0.1:3443 -> 443 (tls.yml)\nMétricas :8081/stub_status\nBloquea /internal/ y /actuator/* (404)\nInyecta X-Request-ID y X-MediCitas-Service" as GW_COMP
+      }
+
+      node "Contenedor: web-frontend\n<<execution environment>>\n[web/Dockerfile] · Interno :80 · [app]" as CONT_WEB {
+        artifact "Builder: node:22-alpine (npm run build)\nRuntime: nginx:alpine-slim\n<<artifact>>" as WEB_DF
+        artifact "web/dist/ + web/nginx.conf\n<<artifact>>\n(SPA fallback /index.html)" as WEB_DIST
+        WEB_DF ..> WEB_DIST : empaqueta
+      }
+    }
+
+    ' ---- 2B. SERVICIOS SOA SEPARADOS ----
+    package "2B. Servicios SOA Separados  (Dockerfiles Multi-Stage: maven:3.9-temurin-21 -> temurin:21-jre-alpine)" as PKG_SVC #F0FDF4 {
+
+      node "Contenedor: reporting-service\n<<execution environment>>\n[services/reporting-service/Dockerfile]\nmedicitas-reporting:dev · RAM 1024m\n[app, monitor, reporting-data, messaging]" as CONT_REP {
+        node "JRE 21 Alpine (USER spring)\n<<execution environment>>" as JRE_REP {
+          artifact "medicitas-reporting.jar\n<<artifact>>\nAPI :8080 | Actuator :8082\nCSV/XLSX (POI) · CoreCircuitBreaker (10/50%/30s)" as REP_JAR
+          artifact "opentelemetry-javaagent.jar (v2.19.0)\n<<artifact>>\nOTEL_SERVICE_NAME=medicitas-reporting" as OTEL_REP
+        }
+      }
+
+      node "Contenedor: api-service (Core)\n<<execution environment>>\n[api/Dockerfile]\nmedicitas-api:dev · RAM 1024m\n[app, data, monitor, messaging]" as CONT_API {
+        node "JRE 21 Alpine (USER spring)\n<<execution environment>>" as JRE_API {
+          artifact "medicitas-api.jar\n<<artifact>>\nAPI :8080 | Actuator :8082\nREST /api/v1/** · /internal/v1/** · Outbox" as API_JAR
+          artifact "opentelemetry-javaagent.jar (v2.19.0)\n<<artifact>>\nOTEL_SERVICE_NAME=medicitas-core" as OTEL_API
+        }
+      }
+
+      node "Contenedor: notification-service\n<<execution environment>>\n[services/notification-service/Dockerfile]\nmedicitas-notification:dev · RAM 768m\n[notification-data, monitor, messaging]" as CONT_NOTIF {
+        node "JRE 21 Alpine (USER spring)\n<<execution environment>>" as JRE_NOTIF {
+          artifact "notification-worker.jar\n<<artifact>>\nActuator :8082 · Worker AMQP (Idempotente)\nPerfil CLI: broker,dlq-replay" as NOTIF_JAR
+          artifact "opentelemetry-javaagent.jar (v2.19.0)\n<<artifact>>\nOTEL_SERVICE_NAME=medicitas-notification" as OTEL_NOTIF
+        }
+      }
+    }
+
+    ' ---- 2C. PERSISTENCIA AUTÓNOMA Y BROKER ----
+    package "2C. Persistencia Autónoma (PostgreSQL 15 Alpine) y Broker AMQP" as PKG_DATA #F8FAFC {
+
+      node "Contenedor: reporting-db\n<<execution environment>>\npostgres:15-alpine · Interno :5432\n[reporting-data · internal:true]" as CONT_DB_REP {
+        database "reporting\n<<database system>>\nreport_snapshot · report_fact\nappointment_event (Flyway V1–V2)" as DB_REP
+      }
+
+      node "Contenedor: postgres-db (Core)\n<<execution environment>>\npostgres:15-alpine · 127.0.0.1:5432\n[data]" as CONT_DB_CORE {
+        database "citas_medicas_db\n<<database system>>\nDominio + audit_log + Triggers Outbox\n(Flyway V1–V4)" as DB_CORE
+      }
+
+      node "Contenedor: rabbitmq\n<<execution environment>>\nrabbitmq:4.1-management · medicitas-rabbitmq\nAMQP :5672 | UI :15672 | Prom :15692\n[messaging, monitor]" as CONT_MQ {
+        queue "RabbitMQ 4.1\n<<message broker>>\nmedicitas.events (topic) · Quorum (limit=5)\nmedicitas.dead (direct — 2 DLQs)\n(consumen Reporting y Notification)" as MQ_ART
+      }
+
+      node "Contenedor: notification-db\n<<execution environment>>\npostgres:15-alpine · Interno :5432\n[notification-data · internal:true]" as CONT_DB_NOTIF {
+        database "notifications\n<<database system>>\ndispatch_receipt (ON CONFLICT)\n(Flyway V1)" as DB_NOTIF
+      }
+    }
+
+    ' ---- 2D. OBSERVABILIDAD, SERVICIO DE ALERTAS Y PERFILES OPCIONALES ----
+    package "2D. Observabilidad, Servicio de Alertas (10 cont.) y Perfiles Opcionales (3 cont.)  [Red: monitor]" as PKG_OBS #FEF2F2 {
+
+      node "Contenedor: prometheus\n<<execution environment>>\nprom/prometheus:v3.5.0 · 127.0.0.1:9090" as CONT_PROM {
+        artifact "prometheus.yml + alerts.yml (8 reglas)\n<<artifact>>\nRetención: 15d / 2GB" as PROM_ART
+      }
+
+      node "Contenedor: alertmanager\n<<execution environment>>\nprom/alertmanager:v0.28.1 · 127.0.0.1:9093" as CONT_ALERT {
+        artifact "alertmanager/config.yml\n<<artifact>>\nServicio de Alertas" as ALERT_ART
+      }
+
+      node "Contenedor: grafana\n<<execution environment>>\ngrafana/grafana:12.1.1 · 127.0.0.1:3001 -> 3000" as CONT_GRAF {
+        artifact "3 Dashboards aprovisionados\n<<artifact>>\nmedicitas · messaging · resilience" as GRAF_ART
+      }
+
+      node "Logs y Trazas (3 contenedores)\n<<execution environment>>" as CONT_LT {
+        artifact "alloy (v1.10.2 · :12345 · docker.sock:ro)\nloki (3.5.0 · :3100 · retención 168h/7d)\ntempo (2.8.2 · OTLP :4318 · API :3200 · 48h)\n<<artifact>>" as LT_ART
+      }
+
+      node "Exporters (4 contenedores)\n<<execution environment>>" as CONT_EXP {
+        artifact "postgres-exporter (:9187) [data, monitor]\nreporting-postgres-exporter (:9187)\nnotification-postgres-exporter (:9187)\nnginx-exporter (:9113) [monitor]\n<<artifact>>" as EXP_ART
+      }
+
+      node "Perfiles / Overlays Opcionales (3 cont.)\n<<execution environment>>" as CONT_OPT {
+        artifact "adminer (4.8.1 · :8081 · profile: tools · [data])\nk6 (0.57.0 · load.yml · smoke.js · p95<3s · [app])\ncadvisor (v0.52.1 · monitoring.yml · [monitor])\n<<artifact>>" as OPT_ART
+      }
+    }
+  }
+
+  ' ---- ALMACENAMIENTO DEL HOST ----
+  node "Sistema de Archivos del Host\n<<device>>" as STORAGE_HOST {
+    artifact "10 Volúmenes Docker Persistentes\n<<file system>>\npostgres_data · reporting_data · notification_data · rabbitmq_data\nprometheus_data · alertmanager_data · grafana_data\nloki_data · alloy_data · tempo_data" as VOL_DATA
+    artifact "Respaldos Lógicos (backups/<UTC>/ · modo 0700)\n<<file system>>\npostgres-db.dump · reporting-db.dump · notification-db.dump\n+ manifest.json (SHA-256) · backup-soa.py / restore-check.py" as HOST_BKP
+  }
+}
+
+' ========================================================
+' NIVEL 3: SERVICIOS EXTERNOS Y CI/CD
+' ========================================================
+cloud "Servicios Externos y CI/CD" as EXT_CLOUD {
+  node "Proveedor SMS / Email\n<<external system>>\nSMTP / API Externa (Prod)\n(Simulado en Dev)" as EXT_SMS
+  node "Autoridad Certificadora (CA)\n<<external system>>\nsecrets/tls/fullchain.pem\nsecrets/tls/privkey.pem" as EXT_CA
+  node "GitHub Actions (CI/CD)\n<<execution environment>>\n• api-ci.yml (Compose+Smoke+Fault+k6+Backup)\n• soa-release.yml (4 imágenes .tar.gz)\n• desktop-release.yml (MediCitas Kiosko.exe)" as EXT_CI
+}
+
+' ========================================================
+' ORDENAMIENTO HORIZONTAL POR FILA (CERO TELARAÑA)
+' ========================================================
+KIOSK_DEV -[hidden]right-> STAFF_DEV
+STAFF_DEV -[hidden]right-> OPS_DEV
+
+CONT_GW -[hidden]right-> CONT_WEB
+
+CONT_DB_REP -[hidden]right-> CONT_DB_CORE
+CONT_DB_CORE -[hidden]right-> CONT_MQ
+CONT_MQ -[hidden]right-> CONT_DB_NOTIF
+
+CONT_PROM -[hidden]right-> CONT_ALERT
+CONT_ALERT -[hidden]right-> CONT_GRAF
+CONT_GRAF -[hidden]right-> CONT_LT
+CONT_LT -[hidden]right-> CONT_EXP
+CONT_EXP -[hidden]right-> CONT_OPT
+
+VOL_DATA -[hidden]right-> HOST_BKP
+EXT_SMS -[hidden]right-> EXT_CA
+EXT_CA -[hidden]right-> EXT_CI
+
+' ========================================================
+' RUTAS DE COMUNICACIÓN Y PROTOCOLOS
+' ========================================================
+' Clientes -> Gateway y Operación
+KIOSK_DEV -[#1D5BB5]down-> CONT_GW : <<HTTP/HTTPS JSON>>\n:3000 / :3443 (/api/v1)
+STAFF_DEV -[#1D5BB5]down-> CONT_GW : <<HTTP/HTTPS + JWT>>\n:3000 / :3443 (SPA + API)
+OPS_DEV -[#B91C1C]down-> PKG_OBS : <<HTTP>>\n:3001 / :9090 / :9093
+
+' Gateway -> Frontend y Servicios
+CONT_GW -[#1D5BB5]right-> CONT_WEB : <<HTTP :80>> (/)
+CONT_GW -[#B45309]down-> CONT_REP : <<HTTP :8080>>\n/api/v1/admin/reports/**
+CONT_GW -[#B45309]down-> CONT_API : <<HTTP :8080 / :8082>>\n/api/v1/** y /actuator/health
+
+' Comunicación Interna entre Servicios SOA
+CONT_REP -[#B45309,dashed]right-> CONT_API : <<HTTP interno :8080>>\nGET /internal/v1/reporting/snapshot\n(JWT + Resilience4j)
+CONT_NOTIF -[#B45309,dashed]left-> CONT_API : <<HTTP interno :8080>>\nPOST /internal/v1/notifications/outcome\n(X-Internal-Token · 3s/10s)
+
+' Servicios -> Persistencia Autónoma y Broker
+CONT_REP -[#1D5BB5]down-> CONT_DB_REP : <<JDBC :5432>>\n[reporting-data]
+CONT_API -[#1D5BB5]down-> CONT_DB_CORE : <<JDBC :5432>>\n[data]
+CONT_API -[#C2410C]down-> CONT_MQ : <<AMQP :5672>>\nOutbox [messaging]
+CONT_NOTIF -[#1D5BB5]down-> CONT_DB_NOTIF : <<JDBC :5432>>\n[notification-data]
+
+' Observabilidad y Servicio de Alertas
+CONT_DB_CORE -[hidden]down-> CONT_PROM
+CONT_PROM -[#B91C1C]right-> CONT_ALERT : <<Alertas :9093>>
+CONT_GRAF -[#B91C1C,dashed]left-> CONT_PROM : <<PromQL>>
+CONT_GRAF -[#B91C1C,dashed]right-> CONT_LT : <<LogQL / TraceQL>>
+CONT_EXP -[#B91C1C,dashed]left-> CONT_PROM : <<Scrape :9187 / :9113>>
+PKG_SVC .[#B91C1C].> CONT_PROM : <<Scrape :8082>>\n/actuator/prometheus
+PKG_SVC .[#64748B].> CONT_LT : <<OTLP :4318 + Logs>>
+CONT_MQ .[#B91C1C].> CONT_PROM : <<Scrape :15692>>
+
+' Volúmenes, Backups y Externos
+CONT_PROM -[hidden]down-> VOL_DATA
+PKG_DATA -[#475569]down-> VOL_DATA : <<volume mount>>
+PKG_OBS -[#475569]down-> VOL_DATA : <<volume mount>>
+PKG_DATA .[#B45309].> HOST_BKP : <<docker compose exec -T>>\npg_dump -Fc / pg_restore (3 BDs)
+
+VOL_DATA -[hidden]down-> EXT_SMS
+CONT_NOTIF .[#64748B].> EXT_SMS : <<SMS / Email (Prod)>>
+EXT_CA .[#64748B].> CONT_GW : <<TLS 1.2 / 1.3>>
+EXT_CI .[#64748B].> DOCKER_ENGINE : <<Build & Tests CI>>
+
+legend bottom
+  == Especificación Técnica Real (Despliegue Específico) ==
+  • **22 Contenedores Docker:** Entrada/SPA (2) + Servicios SOA (3) + Broker/BDs (4) + Observabilidad/Alertas (10) + Opcionales (3).
+  • **6 Redes Docker:** `app`, `data`, `messaging`, `monitor`, `reporting-data (internal: true)` y `notification-data (internal: true)`.
+  • **Seguridad y Resiliencia:** Puertos publicados solo en `127.0.0.1`, `USER spring:spring`, `no-new-privileges:true`, rotación de logs `10m x 3`, healthchecks `/actuator/health/readiness` y Circuit Breaker Resilience4j.
+  • **Respaldos y CI/CD:** `backup-soa.py` genera dumps validados + `manifest.json` (SHA-256), `restore-check.py` prueba restauración en BD temporal, y GitHub Actions valida Compose + Smoke + Fault + k6 + Backup.
+endlegend
+
+@enduml

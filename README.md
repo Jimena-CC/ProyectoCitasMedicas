@@ -33,24 +33,61 @@ Bienvenido al repositorio oficial del **ProyectoCitasMedicas**. Este documento e
 
 ## 3. Arquitectura General del Sistema
 
-El sistema sigue una arquitectura de n-capas distribuida:
+El sistema implementa una **Arquitectura Orientada a Servicios (SOA)** orquestada con **Docker Compose**, desacoplando los canales de presentación, el punto único de entrada, los servicios de negocio, la mensajería asíncrona, la persistencia autónoma y el plano de observabilidad:
 
-```
-+------------------------+
-|  Kiosko de Escritorio  | HTTP / REST
-|       (JavaFX)         | -----------+
-+------------------------+            |      +------------------------+             +------------------------+
-                                      +----> |      API Backend       |    JDBC     | Base de Datos PostgreSQL|
-+------------------------+            |      |  (Spring Boot / Java)  | ----------> |       (PostgreSQL)     |
-|    Backoffice Web      | HTTP / REST|      +------------------------+             +------------------------+
-|  (React, navegador)    | -----------+
-+------------------------+   + JWT
+```text
++---------------------------+
+| Kiosko de Escritorio      | HTTP/HTTPS (JSON)
+| /desktop (JavaFX 21 .exe) | -----------------+
++---------------------------+                  |
+                                               v
++---------------------------+        +---------------------+        +---------------------------+
+| Backoffice Web (Navegador)| -----> | API Gateway (Nginx) | -----> | web-frontend (SPA React)  |
+| Admisión · Médico · Admin |  +JWT  | :3000 / TLS :3443   |        +---------------------------+
++---------------------------+        +----+-----------+----+
+                                          |           |
+                          /api/v1/**      |           +--------------------+ /api/v1/admin/reports/**
+                                          v                                v
+                     +------------------------+     +---------------------------+
+                     | api-service (Core)     |<----| reporting-service         |
+                     | /api · Spring Boot 4.1 |     | /services/reporting-*     |
+                     | JWT · RBAC · Outbox    |     | CSV/XLSX · Resilience4j   |
+                     +----+--------------+----+     +--+--------------+---------+
+                          |              |             ^              |
+                     JDBC |     Outbox   |  appt.*.v1  |         JDBC |
+                          v     (AMQP)   v             |              v
+                  +--------------+   +----------------------+   +---------------+
+                  | postgres-db  |   | RabbitMQ 4.1 (AMQP)  |   | reporting-db  |
+                  | (Core + DB   |   | medicitas.events     |   | (Snapshots +  |
+                  |  Triggers)   |   | + Quorum Queues/DLQ  |   |  EventJournal)|
+                  +--------------+   +----------+-----------+   +---------------+
+                                                |
+                                                | notification.dispatch.v1
+                                                v
+                                     +---------------------------+   JDBC   +-----------------+
+                                     | notification-service      | -------> | notification-db |
+                                     | /services/notification-*  |          | (Idempotencia)  |
+                                     | Worker AMQP · dlq-replay  |          +-----------------+
+                                     +-------------+-------------+
+                                                   | POST /internal/v1/notifications/outcome
+                                                   +---> api-service (X-Internal-Token)
+
+  [Observabilidad y Alertas — Red monitor]: Prometheus · Alertmanager · Grafana · Loki · Alloy · Tempo · Exporters
+  [Respaldos en Host]: scripts/backup-soa.py y scripts/restore-check.py (dumps SHA-256 de las 3 bases PostgreSQL)
 ```
 
-1. **Desktop Client (`/desktop`):** Kiosko de autoatención para pacientes. Consume la API RESTful mediante peticiones HTTP (JSON). No tiene acceso directo a la base de datos.
-2. **Backoffice Web (`/web`):** Aplicación web para el personal (Admisión, Médico y Administración). Es una SPA en React que consume la misma API con un token JWT según el rol. Decisión técnica en [`docs/web-frontend-decision.md`](docs/web-frontend-decision.md).
-3. **API Backend (`/api`):** Expone endpoints REST, procesa la lógica de negocio, valida datos y gestiona la seguridad (JWT, roles, auditoría).
-4. **Base de Datos:** Instancia de PostgreSQL gestionada por la API mediante JPA/Hibernate.
+1. **Desktop Client (`/desktop`):** Kiosko de autoatención para pacientes empaquetado como instalador nativo Windows (`MediCitas Kiosko.exe` con `jpackage` y `scripts/setup-kiosk.ps1`). Consume el API Gateway por HTTP/HTTPS (JSON) sin acceso directo a las bases de datos.
+2. **Backoffice Web (`/web`):** Aplicación SPA en React 19 + Vite 8 + TypeScript + AlignUI para el personal interno (Admisión, Médico y Administración), servida en contenedor interno (`web-frontend`) detrás del Gateway y autenticada con JWT Bearer según rol. Decisión técnica en [`docs/architecture-decisions/web-frontend-decision.md`](docs/architecture-decisions/web-frontend-decision.md).
+3. **API Gateway (`gateway` — Nginx 1.28):** Punto único de entrada (`:3000`, o `:3443` con `docker-compose.tls.yml`). Sirve la SPA, enruta `/api/v1/**` hacia `api-service` y `/api/v1/admin/reports/**` hacia `reporting-service`, inyecta `X-Request-ID` y bloquea rutas internas (`/internal/` y `/actuator/*`).
+4. **Core Service (`/api` — `api-service`):** Núcleo transaccional en Spring Boot 4.1 / Java 21. Gestiona identidad (JWT/RBAC), pacientes, catálogos, disponibilidad, citas, admisión, agenda médica, auditoría (Ley 29733), endpoints internos protegidos y publicación de eventos mediante **Transactional Outbox** (triggers PL/pgSQL).
+5. **Reporting Service (`/services/reporting-service` — `reporting-service`):** Servicio independiente para reportes estadísticos (citas, inasistencia, ocupación) y exportación CSV/XLSX (Apache POI). Se integra con Core mediante **Circuit Breaker** (Resilience4j) y consume eventos de citas (`appointment.*.v1`) sin PII sensible.
+6. **Notification Service (`/services/notification-service` — `notification-service`):** Worker asíncrono consumidor de RabbitMQ para despacho de notificaciones con control de idempotencia (`dispatch_receipt`), reintentos, reporte de resultados a Core (`X-Internal-Token`) y perfil CLI `dlq-replay`.
+7. **Mensajería y Persistencia Autónoma:** **RabbitMQ 4.1** gestiona el intercambio `medicitas.events` con colas Quorum y Dead Letter Queues (`medicitas.dead`). Cada servicio administra su propia instancia **PostgreSQL 15** con migraciones Flyway (`postgres-db`, `reporting-db` y `notification-db`, las dos últimas en redes `internal: true`), respaldadas y verificadas con `scripts/backup-soa.py` y `scripts/restore-check.py`.
+8. **Observabilidad, Alertas y Operación:** Stack centralizado en red `monitor` con **Prometheus**, **Alertmanager** (reglas en `alerts.yml`), **Grafana** (3 dashboards aprovisionados), **Loki + Alloy** (logs centralizados), **OpenTelemetry + Tempo** (trazabilidad distribuida con `traceparent`) y exporters de PostgreSQL y Nginx, más perfiles opcionales (`adminer`, `k6`, `cadvisor`).
+
+> **Documentación y diagramas de arquitectura:**
+> - Guía técnica unificada: [`docs/architecture-decisions/SOA/arquitectura_soa_unificada_medicitas.md`](docs/architecture-decisions/SOA/arquitectura_soa_unificada_medicitas.md)
+> - Diagramas UML: [Capas SOA](docs/diagrams/architecture/soa-layers-diagram.puml) · [Despliegue Básico](docs/diagrams/architecture/deployment-diagram.puml) · [Despliegue Específico](docs/diagrams/architecture/deployment-specific-diagram.puml) · [Monitoreo](docs/diagrams/architecture/monitoring-diagram.puml)
 
 ---
 
@@ -60,7 +97,7 @@ Ambos scripts compilan la primera vez y luego arrancan **una sola JVM** por mód
 
 ```bash
 ./scripts/run-api.sh        # API en http://localhost:8080/api/v1 (base en memoria con datos de demostración)
-./scripts/run-kiosk.sh      # Kiosko conectado a esa API
+API_URL=http://localhost:8080/api/v1 ./scripts/run-kiosk.sh  # Kiosko conectado a API local sin Docker
 ./scripts/run-web.sh        # Backoffice Web en http://localhost:5173 (instala dependencias si faltan; requiere Node 22+)
 ```
 
@@ -78,7 +115,7 @@ Documentos de prueba: **45871236** (Lucía Paredes, con seguro Rímac y una cita
 
 Usuarios del Backoffice Web (datos de demostración): `admin` / `admin123` (Administrador), `admision` / `admision123` (Admisión) y `dr.benavides` / `doctor123` (Médico). Más detalles en [`web/README.md`](web/README.md).
 
-Para levantar la base de datos PostgreSQL real en lugar de la base en memoria: `docker compose up`.
+Para levantar el entorno SOA con PostgreSQL, gateway y observabilidad, consulta [la guía de desarrollo SOA](infrastructure/README.md). El kiosko utiliza ahora `http://localhost:3000/api/v1` por defecto. Para el modo sin Docker, indica `API_URL=http://localhost:8080/api/v1` explícitamente (PowerShell: `$env:API_URL = "http://localhost:8080/api/v1"`).
 
 ## 5. Estructura de Directorios del Repositorio
 
@@ -237,3 +274,11 @@ A través de **GitHub Actions**, se ejecutarán los siguientes flujos de trabajo
    - Constantes: `UPPER_SNAKE_CASE` (ej. `MAX_INTENTOS_LOGIN`).
 2. **Tratamiento de Excepciones:** No dejar bloques `catch` vacíos. Usar excepciones personalizadas y logging.
 3. **Buenas Prácticas:** Inyección de dependencias, bajo acoplamiento y alta cohesión. Uso de variables de entorno para credenciales de PostgreSQL.
+
+
+## Actualización SOA — Etapa 4
+
+Ver [guía de autonomía, actualización y pruebas](docs/ETAPA-4-AUTONOMIA.md). Esta versión separa los proyectos Java y las bases de datos de Core, Reporting y Notification, con contratos internos versionados, Outbox de eventos de citas y propagación de trazas. Conservar `.env` y añadir las tres variables nuevas antes de levantar Compose.
+
+## Cierre SOA
+Consultar [Etapas 5 y 6](docs/ETAPA-5-6-CIERRE.md) para resiliencia, carga, backups y entrega.

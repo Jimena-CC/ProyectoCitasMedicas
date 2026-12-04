@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "notification.dispatch.v1",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventVersion",
+    "notificationId",
+    "attempt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "eventVersion": {
+      "const": 1
+    },
+    "notificationId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}
