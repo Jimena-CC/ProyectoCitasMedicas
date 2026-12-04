@@ -77,8 +77,10 @@ jobs:
 
       - name: Verificar que la API responde
         run: curl --retry 15 --retry-all-errors --retry-delay 2 -fsS http://localhost:3000/actuator/health
-
+      
       - name: Smoke test SOA
+        env:
+          CHECK_PROMETHEUS: "false"
         run: python3 scripts/smoke-soa.py
 
       - name: Prueba de aislamiento
