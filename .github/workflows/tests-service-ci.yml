@@ -12,6 +12,14 @@ concurrency:
   group: tests-historicos
   cancel-in-progress: false
 
+env:
+  # Reintentos de red de Maven (ayuda contra el 429 de Maven Central)
+  MAVEN_OPTS: >-
+    -Dmaven.wagon.http.retryHandler.count=5
+    -Dmaven.wagon.http.retryHandler.requestSentEnabled=true
+    -Dmaven.wagon.httpconnectionManager.ttlSeconds=120
+    -Dhttp.keepAlive=false
+
 jobs:
   # 0. Fija UN solo commit para que todos los jobs prueben exactamente lo mismo
   #    y calcula el nombre de la carpeta: <commit corto>-<usuario autor del commit>
@@ -153,9 +161,9 @@ jobs:
           - ci: api-ci
             dir: api
           - ci: notification-ci
-            dir: notification-service
+            dir: services/notification-service
           - ci: reporting-ci
-            dir: reporting-service
+            dir: services/reporting-service
     defaults:
       run:
         shell: bash
@@ -167,7 +175,7 @@ jobs:
           ref: ${{ needs.preparar.outputs.sha }}
 
       - name: Configurar Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -179,7 +187,17 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p "$GITHUB_WORKSPACE/salida"
-          mvn -B -ntp verify 2>&1 | tee "$GITHUB_WORKSPACE/salida/maven.txt"
+          for intento in 1 2 3; do
+            mvn -B -ntp verify 2>&1 | tee "$GITHUB_WORKSPACE/salida/maven.txt"
+            [ "${PIPESTATUS[0]}" -eq 0 ] && exit 0
+            # Solo reintenta si el fallo fue de red (429 / descarga), no por pruebas fallidas
+            if ! grep -qE "status code: 429|Could not transfer artifact" "$GITHUB_WORKSPACE/salida/maven.txt"; then
+              exit 1
+            fi
+            echo "::warning::Intento $intento falló por descarga (429). Reintentando..."
+            sleep $((intento * 30))
+          done
+          exit 1
 
       - name: Reunir reportes
         id: reunir
@@ -224,10 +242,12 @@ jobs:
       CORTO: ${{ needs.preparar.outputs.corto }}
       USUARIO: ${{ needs.preparar.outputs.usuario }}
     steps:
+      # Checkout por SSH con la deploy key (permite saltar el ruleset de main)
       - name: Checkout de main
         uses: actions/checkout@v4
         with:
           ref: main
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
 
       # Crea tests_historicos si no existe (y la carpeta del commit si no existe)
       - name: Verificar o crear carpetas
@@ -260,6 +280,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add tests_historicos
-          git commit -m "chore: tests históricos del commit $CORTO de $USUARIO [skip ci]" || exit 0
-          git pull --rebase origin main
-          git push origin HEAD:main
+          git diff --cached --quiet && { echo "Sin cambios"; exit 0; }
+          git commit -m "chore: tests históricos del commit $CORTO de $USUARIO [skip ci]"
+          for intento in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            echo "::warning::Push falló (intento $intento), reintentando..."
+            sleep $((intento * 5))
+          done
+          exit 1

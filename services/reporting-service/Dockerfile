@@ -1,4 +1,27 @@
 FROM maven:3.9-eclipse-temurin-21 AS builder
+
+# Reemplaza "mvn" por un wrapper que reintenta (con -U) solo si el fallo es de red (429, descarga fallida)
+RUN <<'EOF'
+set -e
+REAL="$(command -v mvn)"
+cat > /usr/local/bin/mvn <<SCRIPT
+#!/bin/sh
+U=""
+for i in 1 2 3 4 5; do
+  $REAL \$U "\$@" > /tmp/mvn.out 2>&1
+  rc=\$?
+  cat /tmp/mvn.out
+  [ \$rc -eq 0 ] && exit 0
+  grep -qE "status code: 429|Could not transfer|Connection reset|Read timed out" /tmp/mvn.out || exit \$rc
+  echo "mvn falló por red (intento \$i), reintentando..."
+  U="-U"
+  sleep \$((i * 30))
+done
+exit 1
+SCRIPT
+chmod +x /usr/local/bin/mvn
+EOF
+
 WORKDIR /app
 COPY pom.xml .
 RUN mvn -B dependency:go-offline
@@ -6,6 +29,7 @@ ARG OTEL_AGENT_VERSION=2.19.0
 RUN mvn -B dependency:copy -Dartifact=io.opentelemetry.javaagent:opentelemetry-javaagent:${OTEL_AGENT_VERSION} -DoutputDirectory=/otel -Dmdep.stripVersion=true
 COPY src ./src
 RUN mvn -B clean package -DskipTests
+
 FROM eclipse-temurin:21-jre-alpine
 RUN apk add --no-cache curl && addgroup -S spring && adduser -S -G spring spring
 WORKDIR /app
