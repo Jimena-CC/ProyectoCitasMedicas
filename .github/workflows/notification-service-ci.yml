@@ -4,12 +4,12 @@ on:
   push:
     branches: [ main, develop ]
     paths:
-      - 'notification-service/**'
+      - 'services/notification-service/**'
       - ".github/workflows/notification-service-ci.yml"
   pull_request:
     branches: [ main, develop ]
     paths:
-      - 'notification-service/**'
+      - 'services/notification-service/**'
       - ".github/workflows/notification-service-ci.yml"
 
 jobs:
@@ -19,7 +19,7 @@ jobs:
 
     defaults:
       run:
-        working-directory: notification-service
+        working-directory: services/notification-service
 
     steps:
       # 1. Trae el código del repositorio
@@ -33,7 +33,7 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
           cache: 'maven'
-          cache-dependency-path: notification-service/pom.xml
+          cache-dependency-path: services/notification-service/pom.xml
 
       # 3. Descargar dependencias de Maven
       - name: Instalar dependencias
@@ -53,5 +53,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: jacoco-report-notification
-          path: notification-service/target/site/jacoco/
+          path: services/notification-service/target/site/jacoco/
           if-no-files-found: ignore

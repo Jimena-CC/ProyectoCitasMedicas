@@ -4,12 +4,12 @@ on:
   push:
     branches: [ main, develop ]
     paths:
-      - 'reporting-service/**'
+      - 'services/reporting-service/**'
       - ".github/workflows/reporting-service-ci.yml"
   pull_request:
     branches: [ main, develop ]
     paths:
-      - 'reporting-service/**'
+      - 'services/reporting-service/**'
       - ".github/workflows/reporting-service-ci.yml"
 
 jobs:
@@ -19,7 +19,7 @@ jobs:
 
     defaults:
       run:
-        working-directory: reporting-service
+        working-directory: services/reporting-service
 
     steps:
       # 1. Trae el código del repositorio
@@ -33,7 +33,7 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
           cache: 'maven'
-          cache-dependency-path: reporting-service/pom.xml
+          cache-dependency-path: services/reporting-service/pom.xml
 
       # 3. Descargar dependencias de Maven
       - name: Instalar dependencias
@@ -53,5 +53,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: jacoco-report-reporting
-          path: reporting-service/target/site/jacoco/
+          path: services/reporting-service/target/site/jacoco/
           if-no-files-found: ignore
