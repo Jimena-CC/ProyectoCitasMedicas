@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>NotificationConsumer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">notification-worker</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.worker</a> &gt; <span class="el_source">NotificationConsumer.java</span></div><h1>NotificationConsumer.java</h1><pre class="source lang-java linenums">package com.medicitas.worker;
+
+import com.rabbitmq.client.*;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.context.annotation.Profile;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.slf4j.LoggerFactory;
+import tools.jackson.databind.json.JsonMapper;
+
+@Component
+@Profile(&quot;broker-consumer&quot;)
+public class NotificationConsumer {
+    private final BrokerConnection broker;
+    private final DispatchHandler handler;
+    private final MeterRegistry metrics;
+    private final JsonMapper json;
+<span class="nc" id="L18">    public NotificationConsumer(BrokerConnection broker, DispatchHandler handler, MeterRegistry metrics, JsonMapper json) { this.broker=broker; this.handler=handler; this.metrics=metrics; this.json=json; }</span>
+    @Scheduled(fixedDelayString=&quot;${broker.consume-interval-ms:1000}&quot;)
+    public void consume() {
+<span class="nc" id="L21">        try (Channel ch = broker.channel()) {</span>
+<span class="nc bnc" id="L22" title="All 2 branches missed.">            for (int i=0; i&lt;20; i++) {</span>
+<span class="nc" id="L23">                GetResponse msg = ch.basicGet(BrokerConnection.QUEUE, false);</span>
+<span class="nc bnc" id="L24" title="All 2 branches missed.">                if (msg == null) return;</span>
+<span class="nc" id="L25">                long tag=msg.getEnvelope().getDeliveryTag();</span>
+                DispatchEvent event;
+<span class="nc" id="L27">                try { event=json.readValue(msg.getBody(),DispatchEvent.class); }</span>
+<span class="nc" id="L28">                catch (Exception e) { ch.basicReject(tag,false); metrics.counter(&quot;medicitas.notification.invalid&quot;).increment(); continue; }</span>
+<span class="nc bnc" id="L29" title="All 4 branches missed.">                if(event==null||!event.valid()) { ch.basicReject(tag,false); metrics.counter(&quot;medicitas.notification.invalid&quot;).increment(); continue; }</span>
+<span class="nc" id="L30">                var headers=msg.getProps().getHeaders();</span>
+<span class="nc bnc" id="L31" title="All 2 branches missed.">                Object traceparent=headers==null?null:headers.get(&quot;traceparent&quot;);</span>
+<span class="nc bnc" id="L32" title="All 2 branches missed.">                var span=io.opentelemetry.api.GlobalOpenTelemetry.getTracer(&quot;medicitas.notification&quot;).spanBuilder(&quot;notification.dispatch&quot;).setParent(TraceContext.extract(traceparent==null?null:traceparent.toString())).startSpan();</span>
+<span class="nc" id="L33">                try (var scope=span.makeCurrent()) {</span>
+<span class="nc" id="L34">                    String result=handler.dispatch(event.eventId(),event.notificationId(),event.attempt());</span>
+<span class="nc" id="L35">                    ch.basicAck(tag,false);</span>
+<span class="nc" id="L36">                    metrics.counter(&quot;medicitas.notification.dispatch&quot;, &quot;result&quot;, result).increment();</span>
+<span class="nc" id="L37">                } catch (Exception e) {</span>
+<span class="nc" id="L38">                    span.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR);</span>
+<span class="nc" id="L39">                    ch.basicNack(tag,false,true);</span>
+<span class="nc" id="L40">                    metrics.counter(&quot;medicitas.notification.dispatch&quot;, &quot;result&quot;, &quot;error&quot;).increment();</span>
+<span class="nc" id="L41">                    return;</span>
+<span class="nc" id="L42">                } finally { span.end(); }</span>
+            }
+<span class="nc bnc" id="L44" title="All 4 branches missed.">        } catch (Exception e) { LoggerFactory.getLogger(getClass()).warn(&quot;Consumo no disponible: {}&quot;, e.getClass().getSimpleName()); }</span>
+<span class="nc" id="L45">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

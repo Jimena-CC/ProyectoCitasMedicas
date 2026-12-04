@@ -1,0 +1,16 @@
+
+> medicitas-backoffice@0.0.0 test:e2e
+> playwright test
+
+
+Running 7 tests using 1 worker
+
+  ✓  1 [chromium] › e2e/admission-receptionist.spec.ts:15:3 › Módulo de Ventanilla (Recepcionista) › busca paciente registrado por DNI y muestra su ficha resumen y acciones (1.3s)
+  ✓  2 [chromium] › e2e/admission-receptionist.spec.ts:25:3 › Módulo de Ventanilla (Recepcionista) › muestra opción para registrar cuando el documento no existe (1.3s)
+  ✓  3 [chromium] › e2e/auth-and-guards.spec.ts:10:3 › Autenticación y control de acceso por rol › redirige a /login cuando no hay sesión activa (585ms)
+  ✓  4 [chromium] › e2e/auth-and-guards.spec.ts:16:3 › Autenticación y control de acceso por rol › muestra error al ingresar credenciales inválidas (687ms)
+  ✓  5 [chromium] › e2e/auth-and-guards.spec.ts:25:3 › Autenticación y control de acceso por rol › permite iniciar sesión como Admisión, bloquea /administracion y permite cerrar sesión (1.6s)
+  ✓  6 [chromium] › e2e/doctor-and-admin.spec.ts:10:3 › Módulos Médico y Administrador › Médico accede a /agenda y visualiza sus citas del día (812ms)
+  ✓  7 [chromium] › e2e/doctor-and-admin.spec.ts:21:3 › Módulos Médico y Administrador › Administrador accede a /administracion/usuarios y visualiza el personal (823ms)
+
+  7 passed (8.7s)

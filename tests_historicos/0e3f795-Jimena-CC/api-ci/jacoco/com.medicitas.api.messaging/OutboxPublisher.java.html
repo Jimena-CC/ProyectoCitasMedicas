@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OutboxPublisher.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.messaging</a> &gt; <span class="el_source">OutboxPublisher.java</span></div><h1>OutboxPublisher.java</h1><pre class="source lang-java linenums">package com.medicitas.api.messaging;
+
+import com.rabbitmq.client.*;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+@Component
+@Profile(&quot;broker-publisher&quot;)
+public class OutboxPublisher {
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate tx;
+    private final BrokerConnection broker;
+    private final MeterRegistry metrics;
+<span class="nc" id="L21">    public OutboxPublisher(JdbcTemplate jdbc, TransactionTemplate tx, BrokerConnection broker, MeterRegistry metrics) {</span>
+<span class="nc" id="L22">        this.jdbc = jdbc; this.tx = tx; this.broker = broker; this.metrics = metrics;</span>
+<span class="nc" id="L23">        metrics.gauge(&quot;medicitas.outbox.due&quot;, jdbc, j -&gt; j.queryForObject(&quot;SELECT count(*) FROM notification_outbox WHERE published_at IS NULL AND available_at &lt;= now()&quot;, Long.class).doubleValue());</span>
+<span class="nc" id="L24">    }</span>
+    @Scheduled(fixedDelayString=&quot;${broker.publish-interval-ms:3000}&quot;)
+    public void publish() {
+<span class="nc" id="L27">        try (Channel ch = broker.channel()) {</span>
+<span class="nc" id="L28">            ch.confirmSelect();</span>
+<span class="nc" id="L29">            AtomicBoolean returned = new AtomicBoolean();</span>
+<span class="nc" id="L30">            ch.addReturnListener((ReturnListener) (code, text, exchange, key, props, body) -&gt; returned.set(true));</span>
+<span class="nc" id="L31">            tx.executeWithoutResult(status -&gt; {</span>
+<span class="nc" id="L32">                var rows = jdbc.queryForList(&quot;SELECT id, notification_id, attempt, traceparent FROM notification_outbox WHERE published_at IS NULL AND available_at &lt;= now() ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED&quot;);</span>
+<span class="nc bnc" id="L33" title="All 2 branches missed.">                for (var row : rows) {</span>
+<span class="nc" id="L34">                    long id = ((Number)row.get(&quot;id&quot;)).longValue();</span>
+<span class="nc" id="L35">                    String body = &quot;{\&quot;eventId\&quot;:&quot; + id + &quot;,\&quot;eventVersion\&quot;:1,\&quot;notificationId\&quot;:&quot; + row.get(&quot;notification_id&quot;) + &quot;,\&quot;attempt\&quot;:&quot; + row.get(&quot;attempt&quot;) + &quot;}&quot;;</span>
+<span class="nc" id="L36">                    var parent = TraceContext.extract((String) row.get(&quot;traceparent&quot;));</span>
+<span class="nc" id="L37">                    var span = io.opentelemetry.api.GlobalOpenTelemetry.getTracer(&quot;medicitas.outbox&quot;).spanBuilder(&quot;notification.outbox.publish&quot;).setParent(parent).startSpan();</span>
+<span class="nc" id="L38">                    try (var scope = span.makeCurrent()) {</span>
+<span class="nc" id="L39">                        returned.set(false);</span>
+<span class="nc" id="L40">                        ch.basicPublish(BrokerConnection.EXCHANGE, BrokerConnection.KEY, true,</span>
+<span class="nc" id="L41">                            new AMQP.BasicProperties.Builder().deliveryMode(2).contentType(&quot;application/json&quot;).messageId(Long.toString(id)).headers(TraceContext.headers()).build(), body.getBytes(StandardCharsets.UTF_8));</span>
+<span class="nc" id="L42">                        ch.waitForConfirmsOrDie(3000);</span>
+<span class="nc bnc" id="L43" title="All 2 branches missed.">                        if (returned.get()) throw new IllegalStateException(&quot;Evento sin ruta&quot;);</span>
+<span class="nc" id="L44">                        jdbc.update(&quot;UPDATE notification_outbox SET published_at=now() WHERE id=?&quot;, id);</span>
+<span class="nc" id="L45">                        metrics.counter(&quot;medicitas.outbox.published&quot;).increment();</span>
+<span class="nc" id="L46">                    } catch (Exception e) { span.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR); throw new IllegalStateException(&quot;Publicación no confirmada&quot;, e); } finally { span.end(); }</span>
+<span class="nc" id="L47">                }</span>
+<span class="nc" id="L48">            });</span>
+<span class="nc" id="L49">        } catch (Exception e) {</span>
+<span class="nc" id="L50">            metrics.counter(&quot;medicitas.outbox.publish.errors&quot;).increment();</span>
+<span class="nc" id="L51">            LoggerFactory.getLogger(getClass()).warn(&quot;Publicación pendiente: {}&quot;, e.getClass().getSimpleName());</span>
+<span class="nc" id="L52">        }</span>
+<span class="nc" id="L53">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

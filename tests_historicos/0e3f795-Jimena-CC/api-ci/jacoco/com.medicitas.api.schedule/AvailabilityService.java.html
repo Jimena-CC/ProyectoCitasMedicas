@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AvailabilityService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.schedule</a> &gt; <span class="el_source">AvailabilityService.java</span></div><h1>AvailabilityService.java</h1><pre class="source lang-java linenums">package com.medicitas.api.schedule;
+
+import com.medicitas.api.catalog.LocationRepository;
+import com.medicitas.api.catalog.LocationSpecialtyRepository;
+import com.medicitas.api.catalog.Specialty;
+import com.medicitas.api.catalog.SpecialtyRepository;
+import com.medicitas.api.common.BusinessException;
+import com.medicitas.api.common.ErrorCodes;
+import com.medicitas.api.schedule.AvailabilityDtos.AvailabilityResponse;
+import com.medicitas.api.schedule.AvailabilityDtos.AvailableDay;
+import com.medicitas.api.schedule.AvailabilityDtos.DoctorSummary;
+import com.medicitas.api.schedule.AvailabilityDtos.SlotResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@Service
+public class AvailabilityService {
+
+    static final int MAX_DAYS = 14;
+
+    private final SlotRepository slotRepository;
+    private final SpecialtyRepository specialtyRepository;
+    private final LocationRepository locationRepository;
+    private final LocationSpecialtyRepository locationSpecialtyRepository;
+    private final Clock clock;
+
+    public AvailabilityService(SlotRepository slotRepository, SpecialtyRepository specialtyRepository,
+                               LocationRepository locationRepository,
+<span class="fc" id="L37">                               LocationSpecialtyRepository locationSpecialtyRepository, Clock clock) {</span>
+<span class="fc" id="L38">        this.slotRepository = slotRepository;</span>
+<span class="fc" id="L39">        this.specialtyRepository = specialtyRepository;</span>
+<span class="fc" id="L40">        this.locationRepository = locationRepository;</span>
+<span class="fc" id="L41">        this.locationSpecialtyRepository = locationSpecialtyRepository;</span>
+<span class="fc" id="L42">        this.clock = clock;</span>
+<span class="fc" id="L43">    }</span>
+
+    /**
+     * Cupos libres y futuros de una especialidad en una sede (RF-05). Incluye los días sin cupos
+     * para que el kiosko pinte la franja de fechas completa. Si la especialidad está inactiva o la sede
+     * dejó de atenderla (cambios del administrador, issue #46), responde todos los días sin cupos; los
+     * cupos de médicos inactivos tampoco se muestran.
+     */
+    @Transactional(readOnly = true)
+    public AvailabilityResponse query(Long specialtyId, Long locationId, LocalDate from, LocalDate to) {
+<span class="pc bpc" id="L53" title="1 of 2 branches missed.">        if (to.isBefore(from)) {</span>
+<span class="nc" id="L54">            throw BusinessException.invalidData(&quot;to&quot;, &quot;La fecha final debe ser igual o posterior a la fecha inicial.&quot;);</span>
+        }
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        if (ChronoUnit.DAYS.between(from, to) + 1 &gt; MAX_DAYS) {</span>
+<span class="fc" id="L57">            throw BusinessException.invalidData(&quot;to&quot;, &quot;Puedes consultar como máximo 14 días a la vez.&quot;);</span>
+        }
+<span class="fc" id="L59">        Specialty specialty = specialtyRepository.findById(specialtyId)</span>
+<span class="pc" id="L60">                .orElseThrow(() -&gt; BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND,</span>
+                        &quot;La especialidad seleccionada no existe.&quot;));
+<span class="pc bpc" id="L62" title="1 of 2 branches missed.">        if (!locationRepository.existsById(locationId)) {</span>
+<span class="nc" id="L63">            throw BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND, &quot;La sede seleccionada no existe.&quot;);</span>
+        }
+
+<span class="fc" id="L66">        LocalDateTime now = LocalDateTime.now(clock);</span>
+<span class="fc bfc" id="L67" title="All 4 branches covered.">        boolean offered = specialty.isActive() &amp;&amp; locationSpecialtyRepository.isOffered(locationId, specialtyId);</span>
+<span class="fc bfc" id="L68" title="All 2 branches covered.">        Map&lt;LocalDate, List&lt;SlotResponse&gt;&gt; slotsByDate = !offered ? Map.of() : slotRepository</span>
+<span class="fc" id="L69">                .findBySpecialtyLocationAndRange(specialtyId, locationId, SlotStatus.FREE, from, to).stream()</span>
+<span class="fc" id="L70">                .filter(slot -&gt; slot.getStart().isAfter(now))</span>
+<span class="fc" id="L71">                .collect(Collectors.groupingBy(Slot::getDate,</span>
+<span class="fc" id="L72">                        Collectors.mapping(AvailabilityService::toResponse, Collectors.toList())));</span>
+
+<span class="fc" id="L74">        List&lt;AvailableDay&gt; days = from.datesUntil(to.plusDays(1))</span>
+<span class="fc" id="L75">                .map(date -&gt; {</span>
+<span class="fc" id="L76">                    List&lt;SlotResponse&gt; slots = slotsByDate.getOrDefault(date, List.of());</span>
+<span class="fc" id="L77">                    return new AvailableDay(date, slots.size(), slots);</span>
+                })
+<span class="fc" id="L79">                .toList();</span>
+<span class="fc" id="L80">        return new AvailabilityResponse(days);</span>
+    }
+
+    private static SlotResponse toResponse(Slot slot) {
+<span class="fc" id="L84">        return new SlotResponse(slot.getId(), slot.getStartTime(), slot.getEndTime(), slot.getRoom(),</span>
+<span class="fc" id="L85">                new DoctorSummary(slot.getDoctor().getId(), slot.getDoctor().getFullName(), slot.getDoctor().getLicense()));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

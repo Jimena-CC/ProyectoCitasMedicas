@@ -1,0 +1,5 @@
+lint: success
+typecheck: success
+vitest: success
+build: success
+e2e: success

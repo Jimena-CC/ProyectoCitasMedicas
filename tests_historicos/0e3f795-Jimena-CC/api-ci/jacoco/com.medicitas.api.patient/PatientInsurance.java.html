@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PatientInsurance.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.patient</a> &gt; <span class="el_source">PatientInsurance.java</span></div><h1>PatientInsurance.java</h1><pre class="source lang-java linenums">package com.medicitas.api.patient;
+
+import com.medicitas.api.catalog.InsurancePlan;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
+
+import java.time.LocalDate;
+
+/**
+ * Plan de seguro asociado al paciente (RF-03). Una cita sin seguro es atención particular.
+ */
+@Entity
+@Table(name = &quot;patient_insurance&quot;,
+        uniqueConstraints = @UniqueConstraint(name = &quot;uk_patient_insurance_plan&quot;, columnNames = {&quot;patient_id&quot;, &quot;plan_id&quot;}))
+public class PatientInsurance {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = &quot;id&quot;)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = &quot;patient_id&quot;, nullable = false)
+    private Patient patient;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = &quot;plan_id&quot;, nullable = false)
+    private InsurancePlan plan;
+
+    @Column(name = &quot;policy_number&quot;, length = 30)
+    private String policyNumber;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = &quot;coverage_status&quot;, nullable = false, length = 12)
+    private CoverageStatus coverageStatus;
+
+    @Column(name = &quot;valid_until&quot;)
+    private LocalDate validUntil;
+
+<span class="fc" id="L50">    protected PatientInsurance() {</span>
+<span class="fc" id="L51">    }</span>
+
+    public PatientInsurance(Patient patient, InsurancePlan plan, String policyNumber,
+<span class="fc" id="L54">                            CoverageStatus coverageStatus, LocalDate validUntil) {</span>
+<span class="fc" id="L55">        this.patient = patient;</span>
+<span class="fc" id="L56">        this.plan = plan;</span>
+<span class="fc" id="L57">        this.policyNumber = policyNumber;</span>
+<span class="fc" id="L58">        this.coverageStatus = coverageStatus;</span>
+<span class="fc" id="L59">        this.validUntil = validUntil;</span>
+<span class="fc" id="L60">    }</span>
+
+    public boolean isActiveOn(LocalDate today) {
+<span class="fc bfc" id="L63" title="All 6 branches covered.">        return coverageStatus == CoverageStatus.ACTIVE &amp;&amp; (validUntil == null || !validUntil.isBefore(today));</span>
+    }
+
+    public String getCoverageDescription() {
+<span class="nc" id="L67">        return plan.getInsurer().getName() + &quot; · &quot; + plan.getName();</span>
+    }
+
+    public Long getId() {
+<span class="fc" id="L71">        return id;</span>
+    }
+
+    public Patient getPatient() {
+<span class="nc" id="L75">        return patient;</span>
+    }
+
+    public InsurancePlan getPlan() {
+<span class="fc" id="L79">        return plan;</span>
+    }
+
+    public String getPolicyNumber() {
+<span class="fc" id="L83">        return policyNumber;</span>
+    }
+
+    public void setPolicyNumber(String policyNumber) {
+<span class="fc" id="L87">        this.policyNumber = policyNumber;</span>
+<span class="fc" id="L88">    }</span>
+
+    public CoverageStatus getCoverageStatus() {
+<span class="fc" id="L91">        return coverageStatus;</span>
+    }
+
+    public void setCoverageStatus(CoverageStatus coverageStatus) {
+<span class="fc" id="L95">        this.coverageStatus = coverageStatus;</span>
+<span class="fc" id="L96">    }</span>
+
+    public LocalDate getValidUntil() {
+<span class="fc" id="L99">        return validUntil;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

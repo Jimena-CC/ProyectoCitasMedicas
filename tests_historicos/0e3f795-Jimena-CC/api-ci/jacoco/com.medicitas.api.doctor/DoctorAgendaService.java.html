@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DoctorAgendaService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.doctor</a> &gt; <span class="el_source">DoctorAgendaService.java</span></div><h1>DoctorAgendaService.java</h1><pre class="source lang-java linenums">package com.medicitas.api.doctor;
+
+import com.medicitas.api.appointment.Appointment;
+import com.medicitas.api.appointment.AppointmentEvent;
+import com.medicitas.api.appointment.AppointmentHistory;
+import com.medicitas.api.appointment.AppointmentHistoryRepository;
+import com.medicitas.api.appointment.AppointmentRepository;
+import com.medicitas.api.appointment.AppointmentStatus;
+import com.medicitas.api.audit.AuditAction;
+import com.medicitas.api.audit.AuditFormats;
+import com.medicitas.api.audit.AuditService;
+import com.medicitas.api.catalog.Doctor;
+import com.medicitas.api.common.BusinessException;
+import com.medicitas.api.common.ErrorCodes;
+import com.medicitas.api.doctor.DoctorDtos.AgendaItemResponse;
+import com.medicitas.api.doctor.DoctorDtos.AgendaResponse;
+import com.medicitas.api.doctor.DoctorDtos.AgendaSummary;
+import com.medicitas.api.doctor.DoctorDtos.AttendanceRequest;
+import com.medicitas.api.doctor.DoctorDtos.DoctorSummary;
+import com.medicitas.api.notification.NotificationService;
+import com.medicitas.api.security.AppUser;
+import com.medicitas.api.security.CurrentUserService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * Agenda del día y registro de asistencia del médico (RF-20, RF-21; CU-011, CU-012).
+ * El médico se resuelve desde el usuario autenticado; las operaciones públicas reciben además una
+ * variante parametrizada por {@link Doctor} para que, más adelante, administración pueda consultar
+ * la agenda de cualquier médico sin duplicar reglas.
+ */
+@Service
+public class DoctorAgendaService {
+
+<span class="fc" id="L42">    private static final Logger logger = LoggerFactory.getLogger(DoctorAgendaService.class);</span>
+
+    private final AppointmentRepository appointmentRepository;
+    private final AppointmentHistoryRepository appointmentHistoryRepository;
+    private final NotificationService notificationService;
+    private final AuditService auditService;
+    private final CurrentUserService currentUserService;
+    private final Clock clock;
+
+    public DoctorAgendaService(AppointmentRepository appointmentRepository,
+                               AppointmentHistoryRepository appointmentHistoryRepository,
+                               NotificationService notificationService, AuditService auditService,
+<span class="fc" id="L54">                               CurrentUserService currentUserService, Clock clock) {</span>
+<span class="fc" id="L55">        this.appointmentRepository = appointmentRepository;</span>
+<span class="fc" id="L56">        this.appointmentHistoryRepository = appointmentHistoryRepository;</span>
+<span class="fc" id="L57">        this.notificationService = notificationService;</span>
+<span class="fc" id="L58">        this.auditService = auditService;</span>
+<span class="fc" id="L59">        this.currentUserService = currentUserService;</span>
+<span class="fc" id="L60">        this.clock = clock;</span>
+<span class="fc" id="L61">    }</span>
+
+    /**
+     * Agenda del médico autenticado en la fecha indicada.
+     *
+     * @param date fecha consultada, o {@code null} para hoy en la zona horaria de la clínica
+     * @return la agenda con su resumen y sus citas ordenadas por hora
+     * @throws BusinessException {@code 403 DOCTOR_NOT_LINKED} si el usuario no tiene un médico vinculado
+     */
+    @Transactional(readOnly = true)
+    public AgendaResponse agendaOfDay(LocalDate date) {
+<span class="fc" id="L72">        return agendaOfDay(currentDoctor(), date);</span>
+    }
+
+    /**
+     * Agenda de un médico en la fecha indicada.
+     *
+     * @param doctor médico dueño de la agenda
+     * @param date   fecha consultada, o {@code null} para hoy en la zona horaria de la clínica
+     * @return la agenda con su resumen y sus citas ordenadas por hora
+     */
+    @Transactional(readOnly = true)
+    public AgendaResponse agendaOfDay(Doctor doctor, LocalDate date) {
+<span class="fc bfc" id="L84" title="All 2 branches covered.">        LocalDate day = date == null ? LocalDate.now(clock) : date;</span>
+<span class="fc" id="L85">        List&lt;Appointment&gt; appointments = appointmentRepository.findByDoctorAndDate(doctor.getId(), day);</span>
+<span class="fc" id="L86">        List&lt;AgendaItemResponse&gt; items = appointments.stream()</span>
+<span class="fc" id="L87">                .map(appointment -&gt; AgendaItemResponse.from(appointment, clock.getZone()))</span>
+<span class="fc" id="L88">                .toList();</span>
+<span class="fc" id="L89">        return new AgendaResponse(day, DoctorSummary.from(doctor), AgendaSummary.of(appointments), items);</span>
+    }
+
+    /**
+     * Registra la asistencia o inasistencia de una cita del médico autenticado.
+     *
+     * @param appointmentId cita
+     * @param request       resultado y nota opcional
+     * @return el item de agenda actualizado
+     * @throws BusinessException {@code 403 DOCTOR_NOT_LINKED} si el usuario no tiene un médico vinculado;
+     *                           ver {@link #registerAttendance(Doctor, AppUser, Long, AttendanceRequest)} para el resto
+     */
+    @Transactional
+    public AgendaItemResponse registerAttendance(Long appointmentId, AttendanceRequest request) {
+<span class="fc" id="L103">        AppUser user = currentUserService.require();</span>
+<span class="fc" id="L104">        return registerAttendance(linkedDoctor(user), user, appointmentId, request);</span>
+    }
+
+    /**
+     * Registra la asistencia o inasistencia de una cita de un médico. La cita cambia a {@code ATTENDED} o
+     * {@code NO_SHOW}, se guarda el evento {@code ATTENDANCE} en su historial, se audita como
+     * {@code ATTENDANCE_REGISTERED} y se cancelan sus notificaciones pendientes.
+     *
+     * @param doctor        médico dueño de la cita
+     * @param user          usuario que registra la asistencia; queda en el historial y la auditoría
+     * @param appointmentId cita
+     * @param request       resultado y nota opcional
+     * @return el item de agenda actualizado
+     * @throws BusinessException {@code 404 APPOINTMENT_NOT_FOUND} si la cita no existe o es de otro médico;
+     *                           {@code 422 APPOINTMENT_NOT_MODIFIABLE} si no está reservada o su fecha aún no llega
+     */
+    @Transactional
+    public AgendaItemResponse registerAttendance(Doctor doctor, AppUser user, Long appointmentId,
+                                                 AttendanceRequest request) {
+<span class="fc" id="L123">        Appointment appointment = appointmentRepository.findDetailById(appointmentId)</span>
+<span class="fc" id="L124">                .filter(found -&gt; found.getSlot().getDoctor().getId().equals(doctor.getId()))</span>
+<span class="fc" id="L125">                .orElseThrow(DoctorAgendaService::appointmentNotFound);</span>
+<span class="fc" id="L126">        validateAttendanceAllowed(appointment);</span>
+
+<span class="fc" id="L128">        AppointmentStatus outcome = request.status().toAppointmentStatus();</span>
+<span class="fc bfc" id="L129" title="All 4 branches covered.">        String note = request.note() == null || request.note().isBlank() ? null : request.note().trim();</span>
+<span class="fc" id="L130">        Instant now = Instant.now(clock);</span>
+<span class="fc" id="L131">        appointment.registerAttendance(outcome, now);</span>
+<span class="fc" id="L132">        appointmentHistoryRepository.save(AppointmentHistory.record(appointment, AppointmentEvent.ATTENDANCE,</span>
+<span class="fc" id="L133">                AppointmentStatus.BOOKED, outcome, null, appointment.getSlot(), user, note, now));</span>
+<span class="fc" id="L134">        auditService.record(user, AuditAction.ATTENDANCE_REGISTERED, appointment.getId(),</span>
+<span class="fc" id="L135">                &quot;Cita &quot; + appointment.getCode() + &quot; de &quot; + AuditFormats.patient(appointment.getPatient()) + &quot;: &quot;</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">                        + describe(outcome) + &quot; (&quot; + AuditFormats.slot(appointment.getSlot()) + &quot;)&quot; + (note == null ? &quot;&quot; : &quot;. Nota: &quot; + note));</span>
+<span class="fc" id="L137">        notificationService.cancelPendingForAttendance(appointment);</span>
+
+<span class="fc" id="L139">        logger.info(&quot;Cita {}: asistencia registrada como {} por el usuario {}&quot;, appointment.getCode(), outcome,</span>
+<span class="fc" id="L140">                user.getUsername());</span>
+<span class="fc" id="L141">        return AgendaItemResponse.from(appointment, clock.getZone());</span>
+    }
+
+    /**
+     * Médico vinculado al usuario autenticado.
+     *
+     * @return el médico
+     * @throws BusinessException {@code 403 DOCTOR_NOT_LINKED} si el usuario no tiene un médico vinculado
+     */
+    @Transactional(readOnly = true)
+    public Doctor currentDoctor() {
+<span class="fc" id="L152">        return linkedDoctor(currentUserService.require());</span>
+    }
+
+    private static Doctor linkedDoctor(AppUser user) {
+<span class="fc" id="L156">        Doctor doctor = user.getDoctor();</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        if (doctor == null) {</span>
+<span class="fc" id="L158">            throw BusinessException.forbidden(ErrorCodes.DOCTOR_NOT_LINKED,</span>
+                    &quot;Tu usuario no está vinculado a un médico. Comunícate con el administrador del sistema.&quot;);
+        }
+<span class="fc" id="L161">        return doctor;</span>
+    }
+
+    /**
+     * Solo se registra asistencia de citas reservadas cuya fecha ya llegó (hoy o antes, en la zona de la clínica).
+     */
+    private void validateAttendanceAllowed(Appointment appointment) {
+<span class="fc bfc" id="L168" title="All 2 branches covered.">        if (appointment.getStatus() != AppointmentStatus.BOOKED) {</span>
+<span class="fc" id="L169">            throw BusinessException.ruleViolated(ErrorCodes.APPOINTMENT_NOT_MODIFIABLE,</span>
+                    &quot;Solo puedes registrar la asistencia de una cita reservada. Esta cita ya fue anulada o ya tiene su asistencia registrada.&quot;);
+        }
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        if (appointment.getSlot().getDate().isAfter(LocalDate.now(clock))) {</span>
+<span class="fc" id="L173">            throw BusinessException.ruleViolated(ErrorCodes.APPOINTMENT_NOT_MODIFIABLE,</span>
+                    &quot;Esta cita aún no ha ocurrido. Registra la asistencia el día de la atención.&quot;);
+        }
+<span class="fc" id="L176">    }</span>
+
+    /** Resultado en forma legible para la auditoría, sin nombres técnicos (RNF-06). */
+    private static String describe(AppointmentStatus outcome) {
+<span class="fc bfc" id="L180" title="All 2 branches covered.">        return outcome == AppointmentStatus.ATTENDED ? &quot;paciente atendido&quot; : &quot;paciente no se presentó&quot;;</span>
+    }
+
+    private static BusinessException appointmentNotFound() {
+<span class="fc" id="L184">        return BusinessException.notFound(ErrorCodes.APPOINTMENT_NOT_FOUND,</span>
+                &quot;No encontramos la cita en tu agenda. Actualiza la agenda del día.&quot;);
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

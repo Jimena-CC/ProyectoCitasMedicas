@@ -1,0 +1,6 @@
+
+> medicitas-backoffice@0.0.0 lint
+> oxlint
+
+Found 0 warnings and 0 errors.
+Finished in 94ms on 130 files with 115 rules using 4 threads.

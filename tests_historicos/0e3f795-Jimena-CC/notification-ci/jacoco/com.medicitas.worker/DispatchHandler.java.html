@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DispatchHandler.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">notification-worker</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.worker</a> &gt; <span class="el_source">DispatchHandler.java</span></div><h1>DispatchHandler.java</h1><pre class="source lang-java linenums">package com.medicitas.worker;
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Value;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+@Service
+@Profile(&quot;broker-consumer&quot;)
+public class DispatchHandler {
+    private final JdbcTemplate jdbc;
+    private final boolean fail;
+    private final int maxAttempts,retryMinutes;
+    private final URI endpoint;
+    private final String token;
+<span class="fc" id="L20">    private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();</span>
+<span class="fc" id="L21">    public DispatchHandler(JdbcTemplate jdbc,@Value(&quot;${messaging.simulate-failure:false}&quot;) boolean fail,@Value(&quot;${messaging.max-attempts:3}&quot;) int maxAttempts,@Value(&quot;${messaging.retry-minutes:10}&quot;) int retryMinutes,@Value(&quot;${internal.notification.url}&quot;) String url,@Value(&quot;${internal.notification.token}&quot;) String token) {</span>
+<span class="pc bpc" id="L22" title="3 of 10 branches missed.">        if(maxAttempts&lt;1 || maxAttempts&gt;100 || retryMinutes&lt;1 || retryMinutes&gt;1440 || token.length()&lt;32) throw new IllegalArgumentException(&quot;Configuracion de notificaciones invalida&quot;);</span>
+<span class="nc" id="L23">        this.jdbc=jdbc;this.fail=fail;this.maxAttempts=maxAttempts;this.retryMinutes=retryMinutes;this.endpoint=URI.create(url);this.token=token;</span>
+<span class="nc" id="L24">    }</span>
+    @Transactional(rollbackFor=Exception.class) public String dispatch(long eventId,long id,int attempt) throws Exception {
+        // Claim by unique event ID; rollback on transient HTTP failure, ACK only after commit.
+<span class="nc" id="L27">        int claimed=jdbc.update(&quot;INSERT INTO dispatch_receipt(event_id,notification_id,attempt,result) VALUES (?,?,?,'processing') ON CONFLICT DO NOTHING&quot;,eventId,id,attempt);</span>
+<span class="nc bnc" id="L28" title="All 2 branches missed.">        if(claimed==0) return &quot;duplicate&quot;;</span>
+<span class="nc" id="L29">        String body=&quot;{\&quot;eventId\&quot;:&quot;+eventId+&quot;,\&quot;notificationId\&quot;:&quot;+id+&quot;,\&quot;attempt\&quot;:&quot;+attempt+&quot;,\&quot;simulatedFailure\&quot;:&quot;+fail+&quot;,\&quot;maxAttempts\&quot;:&quot;+maxAttempts+&quot;,\&quot;retryMinutes\&quot;:&quot;+retryMinutes+&quot;}&quot;;</span>
+<span class="nc" id="L30">        var request=HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10)).header(&quot;Content-Type&quot;,&quot;application/json&quot;).header(&quot;X-Internal-Token&quot;,token);</span>
+<span class="nc" id="L31">        TraceContext.headers().forEach((key,value)-&gt;request.header(key,value.toString()));</span>
+<span class="nc" id="L32">        var response=client.send(request.POST(HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString());</span>
+<span class="nc bnc" id="L33" title="All 4 branches missed.">        if(response.statusCode()!=200 || !java.util.Set.of(&quot;sent&quot;,&quot;failed&quot;,&quot;retry&quot;,&quot;cancelled&quot;,&quot;ignored&quot;).contains(response.body())) throw new IllegalStateException(&quot;Respuesta interna no valida: &quot;+response.statusCode());</span>
+<span class="nc" id="L34">        jdbc.update(&quot;UPDATE dispatch_receipt SET result=?,completed_at=now() WHERE event_id=?&quot;,response.body(),eventId);</span>
+<span class="nc" id="L35">        return response.body();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

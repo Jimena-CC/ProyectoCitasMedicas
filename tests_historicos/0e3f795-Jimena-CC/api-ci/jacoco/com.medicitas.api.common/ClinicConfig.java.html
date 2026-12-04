@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ClinicConfig.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.common</a> &gt; <span class="el_source">ClinicConfig.java</span></div><h1>ClinicConfig.java</h1><pre class="source lang-java linenums">package com.medicitas.api.common;
+
+import com.medicitas.api.security.ClinicSecurityScheme;
+import io.swagger.v3.oas.models.Components;
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.security.SecurityScheme;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.EnableAsync;
+import org.springframework.scheduling.annotation.EnableScheduling;
+
+import java.time.Clock;
+import java.time.ZoneId;
+
+@Configuration
+@EnableAsync
+@EnableScheduling
+<span class="fc" id="L20">public class ClinicConfig {</span>
+
+    /**
+     * Reloj con la zona horaria de la clínica: define &quot;hoy&quot;, la disponibilidad y los recordatorios.
+     */
+    @Bean
+    public Clock clinicClock(@Value(&quot;${clinic.time-zone:America/Lima}&quot;) String timeZone) {
+<span class="fc" id="L27">        return Clock.system(ZoneId.of(timeZone));</span>
+    }
+
+    /**
+     * Especificación OpenAPI con el esquema Bearer: los endpoints del personal se prueban desde
+     * Swagger UI pegando el token que devuelve {@code POST /api/v1/auth/login}.
+     */
+    @Bean
+    public OpenAPI medicitasOpenApi() {
+<span class="fc" id="L36">        return new OpenAPI()</span>
+<span class="fc" id="L37">                .info(new Info()</span>
+<span class="fc" id="L38">                        .title(&quot;API MediCitas Anglo&quot;)</span>
+<span class="fc" id="L39">                        .version(&quot;v1&quot;)</span>
+<span class="fc" id="L40">                        .description(&quot;Reserva, reprogramación y anulación de citas desde el Kiosko de Autoatención &quot;</span>
+                                + &quot;de la Clínica Anglo Americana (sedes San Isidro y La Molina), y paneles del &quot;
+                                + &quot;personal (admisión, médicos y administración) protegidos con JWT.&quot;))
+<span class="fc" id="L43">                .components(new Components().addSecuritySchemes(ClinicSecurityScheme.BEARER, new SecurityScheme()</span>
+<span class="fc" id="L44">                        .type(SecurityScheme.Type.HTTP)</span>
+<span class="fc" id="L45">                        .scheme(&quot;bearer&quot;)</span>
+<span class="fc" id="L46">                        .bearerFormat(&quot;JWT&quot;)</span>
+<span class="fc" id="L47">                        .description(&quot;Token devuelto por POST /api/v1/auth/login&quot;)));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

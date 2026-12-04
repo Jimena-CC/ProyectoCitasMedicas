@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SecurityConfig.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.security</a> &gt; <span class="el_source">SecurityConfig.java</span></div><h1>SecurityConfig.java</h1><pre class="source lang-java linenums">package com.medicitas.api.security;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+/**
+ * Reglas de acceso de la API: los endpoints del kiosko son públicos y los paneles del personal
+ * exigen un token JWT con el rol correspondiente. La API no guarda sesión ni usa CSRF.
+ * No se declara {@code UserDetailsService}: el login lo resuelve {@link AuthService} y, al existir un
+ * {@link JwtDecoder}, Spring Boot no genera el usuario &quot;user&quot; con contraseña aleatoria.
+ */
+@Configuration
+@EnableWebSecurity
+<span class="fc" id="L36">public class SecurityConfig {</span>
+
+    /** Longitud mínima de la clave HMAC para HS256 (256 bits). */
+    private static final int MIN_SECRET_BYTES = 32;
+
+    /**
+     * Rutas del kiosko y de la documentación que no requieren token. Las notificaciones del kiosko se
+     * consultan en {@code /appointments/{id}/notifications}, cubierto por el prefijo de citas.
+     * Los prefijos del kiosko ({@code /patients}, {@code /appointments}, etc.) se abren completos porque
+     * el paciente nunca inicia sesión. Por eso, todo endpoint nuevo del personal debe publicarse bajo
+     * {@code /api/v1/doctor/**}, {@code /api/v1/front-desk/**} o {@code /api/v1/admin/**}; si se colocara
+     * bajo un prefijo del kiosko quedaría público sin querer.
+     */
+<span class="fc" id="L49">    static final String[] PUBLIC_PATHS = {</span>
+            &quot;/api/v1/auth/login&quot;,
+            &quot;/api/v1/patients/**&quot;,
+            &quot;/api/v1/appointments/**&quot;,
+            &quot;/api/v1/availability/**&quot;,
+            &quot;/api/v1/specialties/**&quot;,
+            &quot;/api/v1/locations/**&quot;,
+            &quot;/api/v1/insurers/**&quot;,
+            &quot;/actuator/health&quot;,
+            &quot;/v3/api-docs/**&quot;,
+            &quot;/swagger-ui/**&quot;,
+            &quot;/swagger-ui.html&quot;
+    };
+
+    /**
+     * Cadena de filtros de la API: rutas públicas del kiosko, rutas del personal por rol y validación
+     * del token Bearer con respuestas de error en el formato del contrato.
+     *
+     * @param http                    configuración de seguridad web
+     * @param jwtDecoder              decodificador que verifica firma, vigencia y emisor del token
+     * @param authenticationConverter traduce el token a la autenticación con su rol
+     * @param entryPoint              responde {@code 401} o {@code 403 USER_INACTIVE} según la causa
+     * @param accessDeniedHandler     responde {@code 403} cuando el rol no corresponde
+     * @param corsConfigurationSource orígenes del navegador autorizados
+     * @return la cadena de filtros
+     * @throws Exception si la configuración no puede construirse
+     */
+    @Bean
+    public SecurityFilterChain apiSecurityFilterChain(HttpSecurity http, JwtDecoder jwtDecoder,
+                                                      JwtRoleAuthenticationConverter authenticationConverter,
+                                                      ApiAuthenticationEntryPoint entryPoint,
+                                                      ApiAccessDeniedHandler accessDeniedHandler,
+                                                      CorsConfigurationSource corsConfigurationSource,
+                                                      @Value(&quot;${clinic.service-role:standalone}&quot;) String serviceRole) throws Exception {
+<span class="fc" id="L83">        http</span>
+<span class="fc" id="L84">                .csrf(csrf -&gt; csrf.disable())</span>
+<span class="fc" id="L85">                .cors(cors -&gt; cors.configurationSource(corsConfigurationSource))</span>
+<span class="fc" id="L86">                .sessionManagement(session -&gt; session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))</span>
+<span class="fc" id="L87">                .httpBasic(basic -&gt; basic.disable())</span>
+<span class="fc" id="L88">                .formLogin(form -&gt; form.disable())</span>
+<span class="fc" id="L89">                .logout(logout -&gt; logout.disable())</span>
+<span class="fc" id="L90">                .authorizeHttpRequests(requests -&gt; {</span>
+<span class="fc" id="L91">                    requests.requestMatchers(&quot;/actuator/health&quot;, &quot;/actuator/health/**&quot;, &quot;/actuator/prometheus&quot;).permitAll();</span>
+<span class="pc bpc" id="L92" title="1 of 2 branches missed.">                    if (&quot;notification&quot;.equals(serviceRole)) {</span>
+<span class="nc" id="L93">                        requests.anyRequest().denyAll();</span>
+<span class="nc" id="L94">                        return;</span>
+                    }
+<span class="pc bpc" id="L96" title="1 of 2 branches missed.">                    if (&quot;reporting&quot;.equals(serviceRole)) {</span>
+<span class="nc" id="L97">                        requests.requestMatchers(HttpMethod.GET, &quot;/api/v1/admin/reports/**&quot;).hasRole(UserRole.ADMIN.name())</span>
+<span class="nc" id="L98">                                .anyRequest().denyAll();</span>
+<span class="nc" id="L99">                        return;</span>
+                    }
+<span class="pc bpc" id="L101" title="1 of 2 branches missed.">                    if (&quot;core&quot;.equals(serviceRole)) {</span>
+<span class="nc" id="L102">                        requests.requestMatchers(&quot;/api/v1/admin/reports/**&quot;).denyAll();</span>
+<span class="nc" id="L103">                        requests.requestMatchers(HttpMethod.POST, &quot;/internal/v1/notifications/outcome&quot;).permitAll();</span>
+<span class="nc" id="L104">                        requests.requestMatchers(HttpMethod.GET, &quot;/internal/v1/reporting/snapshot&quot;).hasRole(UserRole.ADMIN.name());</span>
+<span class="nc" id="L105">                        requests.requestMatchers(&quot;/internal/**&quot;).denyAll();</span>
+                    }
+<span class="fc" id="L107">                    requests.requestMatchers(HttpMethod.OPTIONS, &quot;/**&quot;).permitAll()</span>
+<span class="fc" id="L108">                        .requestMatchers(PUBLIC_PATHS).permitAll()</span>
+<span class="fc" id="L109">                        .requestMatchers(&quot;/api/v1/doctor/**&quot;).hasRole(UserRole.DOCTOR.name())</span>
+<span class="fc" id="L110">                        .requestMatchers(&quot;/api/v1/front-desk/**&quot;)</span>
+<span class="fc" id="L111">                        .hasAnyRole(UserRole.FRONT_DESK.name(), UserRole.ADMIN.name())</span>
+<span class="fc" id="L112">                        .requestMatchers(&quot;/api/v1/admin/**&quot;).hasRole(UserRole.ADMIN.name())</span>
+<span class="fc" id="L113">                        .anyRequest().authenticated();</span>
+<span class="fc" id="L114">                })</span>
+<span class="fc" id="L115">                .oauth2ResourceServer(oauth2 -&gt; oauth2</span>
+<span class="fc" id="L116">                        .jwt(jwt -&gt; jwt.decoder(jwtDecoder).jwtAuthenticationConverter(authenticationConverter))</span>
+<span class="fc" id="L117">                        .authenticationEntryPoint(entryPoint)</span>
+<span class="fc" id="L118">                        .accessDeniedHandler(accessDeniedHandler))</span>
+<span class="fc" id="L119">                .exceptionHandling(exceptions -&gt; exceptions</span>
+<span class="fc" id="L120">                        .authenticationEntryPoint(entryPoint)</span>
+<span class="fc" id="L121">                        .accessDeniedHandler(accessDeniedHandler));</span>
+<span class="fc" id="L122">        return http.build();</span>
+    }
+
+    /**
+     * Configuración CORS para los paneles web del personal: orígenes de {@code security.cors.allowed-origins},
+     * métodos REST habituales y las cabeceras {@code Authorization}, {@code Content-Type} e {@code Idempotency-Key}.
+     *
+     * @param properties propiedades de seguridad
+     * @return la fuente de configuración CORS aplicada a toda la API
+     */
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource(SecurityProperties properties) {
+<span class="fc" id="L134">        CorsConfiguration configuration = new CorsConfiguration();</span>
+<span class="fc" id="L135">        configuration.setAllowedOrigins(properties.cors().allowedOrigins());</span>
+<span class="fc" id="L136">        configuration.setAllowedMethods(List.of(&quot;GET&quot;, &quot;POST&quot;, &quot;PUT&quot;, &quot;PATCH&quot;, &quot;DELETE&quot;, &quot;OPTIONS&quot;));</span>
+<span class="fc" id="L137">        configuration.setAllowedHeaders(List.of(&quot;Authorization&quot;, &quot;Content-Type&quot;, &quot;Idempotency-Key&quot;));</span>
+<span class="fc" id="L138">        configuration.setExposedHeaders(List.of(&quot;Location&quot;, &quot;Content-Disposition&quot;, &quot;X-Request-ID&quot;));</span>
+<span class="fc" id="L139">        configuration.setMaxAge(3600L);</span>
+<span class="fc" id="L140">        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();</span>
+<span class="fc" id="L141">        source.registerCorsConfiguration(&quot;/**&quot;, configuration);</span>
+<span class="fc" id="L142">        return source;</span>
+    }
+
+    /**
+     * Codificador BCrypt con el que se guardan y verifican las contraseñas de {@code app_user}.
+     *
+     * @return el codificador de contraseñas
+     */
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+<span class="fc" id="L152">        return new BCryptPasswordEncoder();</span>
+    }
+
+    /**
+     * Firma los tokens con HS256 y la clave simétrica de {@code security.jwt.secret}.
+     *
+     * @param properties propiedades de seguridad
+     * @return el codificador de tokens
+     */
+    @Bean
+    public JwtEncoder jwtEncoder(SecurityProperties properties) {
+<span class="fc" id="L163">        return NimbusJwtEncoder.withSecretKey(secretKey(properties)).algorithm(MacAlgorithm.HS256).build();</span>
+    }
+
+    /**
+     * Verifica la firma, la vigencia y el emisor ({@link AuthService#ISSUER}) de los tokens recibidos.
+     *
+     * @param properties propiedades de seguridad
+     * @return el decodificador de tokens
+     */
+    @Bean
+    public JwtDecoder jwtDecoder(SecurityProperties properties) {
+<span class="fc" id="L174">        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(secretKey(properties))</span>
+<span class="fc" id="L175">                .macAlgorithm(MacAlgorithm.HS256)</span>
+<span class="fc" id="L176">                .build();</span>
+<span class="fc" id="L177">        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(AuthService.ISSUER));</span>
+<span class="fc" id="L178">        return decoder;</span>
+    }
+
+    private static SecretKey secretKey(SecurityProperties properties) {
+<span class="fc" id="L182">        String secret = properties.jwt().secret();</span>
+<span class="pc bpc" id="L183" title="2 of 4 branches missed.">        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length &lt; MIN_SECRET_BYTES) {</span>
+<span class="nc" id="L184">            throw new IllegalStateException(&quot;security.jwt.secret (variable SECURITY_JWT_SECRET) no está definida o&quot;</span>
+                    + &quot; tiene menos de &quot; + MIN_SECRET_BYTES + &quot; caracteres; solo el perfil h2 trae una clave de desarrollo&quot;);
+        }
+<span class="fc" id="L187">        return new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), &quot;HmacSHA256&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

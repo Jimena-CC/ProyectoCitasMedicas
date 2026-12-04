@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdminAuditDtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.admin</a> &gt; <span class="el_source">AdminAuditDtos.java</span></div><h1>AdminAuditDtos.java</h1><pre class="source lang-java linenums">package com.medicitas.api.admin;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.medicitas.api.audit.AuditLog;
+import com.medicitas.api.common.Formats;
+import com.medicitas.api.security.AppUser;
+
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.List;
+
+/**
+ * Respuestas de la consulta de auditoría del administrador (issue #46, RF-20).
+ */
+public final class AdminAuditDtos {
+
+    private AdminAuditDtos() {
+    }
+
+    /**
+     * Usuario responsable de un registro.
+     *
+     * @param id       identificador en {@code app_user}
+     * @param username nombre de usuario
+     * @param fullName nombre para mostrar
+     */
+<span class="fc" id="L27">    public record AuditUser(Long id, String username, String fullName) {</span>
+
+        /**
+         * Construye la vista del usuario.
+         *
+         * @param user usuario con su médico cargado
+         * @return la vista
+         */
+        public static AuditUser from(AppUser user) {
+<span class="fc" id="L36">            return new AuditUser(user.getId(), user.getUsername(), user.getDisplayName());</span>
+        }
+    }
+
+    /**
+     * Fila del registro de auditoría.
+     *
+     * @param id           identificador
+     * @param registeredAt instante del registro en la zona de la clínica
+     * @param user         usuario responsable o {@code null} si actuó el paciente desde el kiosko
+     * @param action       acción, por ejemplo {@code APPOINTMENT_BOOKED}
+     * @param entity       entidad afectada, por ejemplo {@code APPOINTMENT}
+     * @param entityId     id de la entidad afectada o {@code null}
+     * @param detail       descripción legible de lo ocurrido
+     * @param sourceIp     IP de origen o {@code null}
+     */
+<span class="fc" id="L52">    public record AuditEntry(</span>
+            Long id,
+            @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = Formats.DATE_TIME) OffsetDateTime registeredAt,
+            AuditUser user,
+            String action,
+            String entity,
+            Long entityId,
+            String detail,
+            String sourceIp) {
+
+        /**
+         * Construye la fila a partir de la entidad.
+         *
+         * @param log  registro con su usuario cargado
+         * @param zone zona horaria de la clínica
+         * @return la fila
+         */
+        public static AuditEntry from(AuditLog log, ZoneId zone) {
+<span class="fc" id="L70">            return new AuditEntry(log.getId(), log.getRegisteredAt().atZone(zone).toOffsetDateTime(),</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">                    log.getUser() == null ? null : AuditUser.from(log.getUser()), log.getAction(), log.getEntity(),</span>
+<span class="fc" id="L72">                    log.getEntityId(), log.getDetail(), log.getSourceIp());</span>
+        }
+    }
+
+    /**
+     * Página de resultados.
+     *
+     * @param content       filas de la página
+     * @param page          número de página, desde 0
+     * @param size          tamaño de página solicitado
+     * @param totalElements total de filas que cumplen los filtros
+     * @param totalPages    total de páginas
+     * @param &lt;T&gt;           tipo de fila
+     */
+<span class="fc" id="L86">    public record PageResponse&lt;T&gt;(List&lt;T&gt; content, int page, int size, long totalElements, int totalPages) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

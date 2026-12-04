@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Slot.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.schedule</a> &gt; <span class="el_source">Slot.java</span></div><h1>Slot.java</h1><pre class="source lang-java linenums">package com.medicitas.api.schedule;
+
+import com.medicitas.api.catalog.Doctor;
+import com.medicitas.api.catalog.Location;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+
+/**
+ * Espacio de atención de un médico en una sede. {@code version} se incrementa en cada cambio de estado
+ * mediante una actualización condicional, lo que impide que dos reservas tomen el mismo cupo (RF-07).
+ */
+@Entity
+@Table(name = &quot;slot&quot;,
+        uniqueConstraints = @UniqueConstraint(name = &quot;uk_slot_doctor_schedule&quot;, columnNames = {&quot;doctor_id&quot;, &quot;date&quot;, &quot;start_time&quot;}))
+public class Slot {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = &quot;id&quot;)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = &quot;doctor_id&quot;, nullable = false)
+    private Doctor doctor;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = &quot;location_id&quot;, nullable = false)
+    private Location location;
+
+    @Column(name = &quot;date&quot;, nullable = false)
+    private LocalDate date;
+
+    @Column(name = &quot;start_time&quot;, nullable = false)
+    private LocalTime startTime;
+
+    @Column(name = &quot;end_time&quot;, nullable = false)
+    private LocalTime endTime;
+
+    @Column(name = &quot;room&quot;, length = 20)
+    private String room;
+
+<span class="fc" id="L58">    @Enumerated(EnumType.STRING)</span>
+    @Column(name = &quot;status&quot;, nullable = false, length = 10)
+    private SlotStatus status = SlotStatus.FREE;
+
+<span class="fc" id="L62">    @Column(name = &quot;version&quot;, nullable = false)</span>
+<span class="fc" id="L63">    private Integer version = 0;</span>
+
+<span class="fc" id="L65">    protected Slot() {</span>
+<span class="fc" id="L66">    }</span>
+
+<span class="fc" id="L68">    public Slot(Doctor doctor, Location location, LocalDate date, LocalTime startTime, LocalTime endTime, String room) {</span>
+<span class="fc" id="L69">        this.doctor = doctor;</span>
+<span class="fc" id="L70">        this.location = location;</span>
+<span class="fc" id="L71">        this.date = date;</span>
+<span class="fc" id="L72">        this.startTime = startTime;</span>
+<span class="fc" id="L73">        this.endTime = endTime;</span>
+<span class="fc" id="L74">        this.room = room;</span>
+<span class="fc" id="L75">    }</span>
+
+    public LocalDateTime getStart() {
+<span class="fc" id="L78">        return date.atTime(startTime);</span>
+    }
+
+    public Instant startAt(ZoneId zone) {
+<span class="fc" id="L82">        return getStart().atZone(zone).toInstant();</span>
+    }
+
+    public Long getId() {
+<span class="fc" id="L86">        return id;</span>
+    }
+
+    public Doctor getDoctor() {
+<span class="fc" id="L90">        return doctor;</span>
+    }
+
+    public Location getLocation() {
+<span class="fc" id="L94">        return location;</span>
+    }
+
+    public LocalDate getDate() {
+<span class="fc" id="L98">        return date;</span>
+    }
+
+    public LocalTime getStartTime() {
+<span class="fc" id="L102">        return startTime;</span>
+    }
+
+    public LocalTime getEndTime() {
+<span class="fc" id="L106">        return endTime;</span>
+    }
+
+    public String getRoom() {
+<span class="fc" id="L110">        return room;</span>
+    }
+
+    public SlotStatus getStatus() {
+<span class="fc" id="L114">        return status;</span>
+    }
+
+    public void setStatus(SlotStatus status) {
+<span class="fc" id="L118">        this.status = status;</span>
+<span class="fc" id="L119">    }</span>
+
+    public Integer getVersion() {
+<span class="nc" id="L122">        return version;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

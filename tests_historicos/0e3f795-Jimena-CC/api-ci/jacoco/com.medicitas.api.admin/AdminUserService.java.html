@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdminUserService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.admin</a> &gt; <span class="el_source">AdminUserService.java</span></div><h1>AdminUserService.java</h1><pre class="source lang-java linenums">package com.medicitas.api.admin;
+
+import com.medicitas.api.admin.AdminUserDtos.CreateUserRequest;
+import com.medicitas.api.admin.AdminUserDtos.PasswordChangeRequest;
+import com.medicitas.api.admin.AdminUserDtos.UpdateUserRequest;
+import com.medicitas.api.audit.AuditAction;
+import com.medicitas.api.audit.AuditService;
+import com.medicitas.api.catalog.Doctor;
+import com.medicitas.api.catalog.DoctorRepository;
+import com.medicitas.api.common.BusinessException;
+import com.medicitas.api.common.ErrorCodes;
+import com.medicitas.api.security.AppUser;
+import com.medicitas.api.security.AppUserRepository;
+import com.medicitas.api.security.CurrentUserService;
+import com.medicitas.api.security.UserRole;
+import com.medicitas.api.security.UserSummary;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Gestión de los usuarios del personal por el administrador (CU-020, RF-15/RF-16): alta, edición de perfil,
+ * médico vinculado y estado, y restablecimiento de contraseña. Cada cambio queda en {@code audit_log}
+ * atribuido al administrador que lo hizo; los detalles nunca incluyen contraseñas.
+ */
+@Service
+public class AdminUserService {
+
+<span class="fc" id="L35">    private static final Logger logger = LoggerFactory.getLogger(AdminUserService.class);</span>
+
+    private final AppUserRepository appUserRepository;
+    private final DoctorRepository doctorRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final AuditService auditService;
+    private final CurrentUserService currentUserService;
+    private final Clock clock;
+
+    public AdminUserService(AppUserRepository appUserRepository, DoctorRepository doctorRepository,
+                            PasswordEncoder passwordEncoder, AuditService auditService,
+<span class="fc" id="L46">                            CurrentUserService currentUserService, Clock clock) {</span>
+<span class="fc" id="L47">        this.appUserRepository = appUserRepository;</span>
+<span class="fc" id="L48">        this.doctorRepository = doctorRepository;</span>
+<span class="fc" id="L49">        this.passwordEncoder = passwordEncoder;</span>
+<span class="fc" id="L50">        this.auditService = auditService;</span>
+<span class="fc" id="L51">        this.currentUserService = currentUserService;</span>
+<span class="fc" id="L52">        this.clock = clock;</span>
+<span class="fc" id="L53">    }</span>
+
+    /**
+     * Lista los usuarios del personal ordenados por nombre de usuario.
+     *
+     * @return los usuarios con su perfil, estado y último acceso
+     */
+    @Transactional(readOnly = true)
+    public List&lt;UserSummary&gt; list() {
+<span class="fc" id="L62">        return appUserRepository.findAllByOrderByUsernameAsc().stream()</span>
+<span class="fc" id="L63">                .map(this::toSummary)</span>
+<span class="fc" id="L64">                .toList();</span>
+    }
+
+    /**
+     * Busca un usuario por id.
+     *
+     * @param id identificador del usuario
+     * @return el usuario
+     * @throws BusinessException {@code 404 RESOURCE_NOT_FOUND} si no existe
+     */
+    @Transactional(readOnly = true)
+    public UserSummary get(Long id) {
+<span class="fc" id="L76">        return toSummary(find(id));</span>
+    }
+
+    /**
+     * Crea un usuario activo con la contraseña cifrada.
+     *
+     * @param request datos del usuario
+     * @return el usuario creado
+     * @throws BusinessException {@code 409 USERNAME_TAKEN} si el nombre ya existe (sin distinguir mayúsculas),
+     *                           {@code 400 INVALID_DATA} si el médico vinculado no corresponde al perfil,
+     *                           {@code 404 RESOURCE_NOT_FOUND} si el médico no existe,
+     *                           {@code 409 DOCTOR_ALREADY_LINKED} si el médico ya tiene usuario
+     */
+    @Transactional
+    public UserSummary create(CreateUserRequest request) {
+<span class="fc" id="L91">        String username = request.username().trim();</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        if (appUserRepository.existsByUsernameIgnoreCase(username)) {</span>
+<span class="fc" id="L93">            throw BusinessException.conflict(ErrorCodes.USERNAME_TAKEN,</span>
+                    &quot;Ya existe un usuario con ese nombre. Elige otro nombre de usuario.&quot;);
+        }
+<span class="fc" id="L96">        Doctor doctor = resolveDoctor(request.role(), request.doctorId(), null);</span>
+<span class="fc" id="L97">        AppUser user = appUserRepository.save(</span>
+<span class="fc" id="L98">                new AppUser(username, passwordEncoder.encode(request.password()), request.role(), doctor));</span>
+<span class="fc" id="L99">        auditService.record(AuditAction.USER_CREATED, user.getId(),</span>
+<span class="fc" id="L100">                &quot;Usuario &quot; + user.getUsername() + &quot; creado con perfil &quot; + user.getRole().label() + describe(doctor));</span>
+<span class="fc" id="L101">        logger.info(&quot;Usuario {} creado con perfil {}&quot;, user.getUsername(), user.getRole());</span>
+<span class="fc" id="L102">        return toSummary(user);</span>
+    }
+
+    /**
+     * Cambia el perfil, el médico vinculado y el estado de un usuario. El cambio aplica en la siguiente
+     * petición del usuario afectado, porque la autorización lee el rol y el estado guardados en la base.
+     *
+     * @param id      identificador del usuario
+     * @param request nuevos valores
+     * @return el usuario actualizado
+     * @throws BusinessException {@code 404 RESOURCE_NOT_FOUND} si no existe,
+     *                           {@code 422 SELF_DEACTIVATION} si el administrador intenta desactivarse o
+     *                           quitarse el perfil de administrador, y los mismos errores de médico vinculado
+     *                           que {@link #create(CreateUserRequest)}
+     */
+    @Transactional
+    public UserSummary update(Long id, UpdateUserRequest request) {
+<span class="fc" id="L119">        AppUser user = find(id);</span>
+<span class="fc" id="L120">        AppUser actor = currentUserService.require();</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        if (actor.getId().equals(user.getId())) {</span>
+<span class="fc bfc" id="L122" title="All 2 branches covered.">            if (!request.active()) {</span>
+<span class="fc" id="L123">                throw BusinessException.ruleViolated(ErrorCodes.SELF_DEACTIVATION,</span>
+                        &quot;No puedes desactivar tu propio usuario. Pídeselo a otro administrador.&quot;);
+            }
+<span class="pc bpc" id="L126" title="1 of 2 branches missed.">            if (request.role() != UserRole.ADMIN) {</span>
+<span class="fc" id="L127">                throw BusinessException.ruleViolated(ErrorCodes.SELF_DEACTIVATION,</span>
+                        &quot;No puedes quitarte el perfil de administrador. Pídeselo a otro administrador.&quot;);
+            }
+        }
+<span class="fc" id="L131">        Doctor doctor = resolveDoctor(request.role(), request.doctorId(), user.getId());</span>
+<span class="fc" id="L132">        boolean wasActive = user.isActive();</span>
+<span class="fc" id="L133">        user.changeRole(request.role());</span>
+<span class="fc" id="L134">        user.linkDoctor(doctor);</span>
+<span class="fc" id="L135">        user.setActive(request.active());</span>
+
+<span class="pc bpc" id="L137" title="1 of 4 branches missed.">        if (wasActive &amp;&amp; !request.active()) {</span>
+<span class="fc" id="L138">            auditService.record(AuditAction.USER_DEACTIVATED, user.getId(),</span>
+<span class="fc" id="L139">                    &quot;Usuario &quot; + user.getUsername() + &quot; desactivado (perfil &quot; + user.getRole().label() + &quot;)&quot;);</span>
+        } else {
+<span class="fc" id="L141">            auditService.record(AuditAction.USER_UPDATED, user.getId(),</span>
+<span class="fc" id="L142">                    &quot;Usuario &quot; + user.getUsername() + &quot; actualizado: perfil &quot; + user.getRole().label()</span>
+<span class="pc bpc" id="L143" title="1 of 2 branches missed.">                            + (request.active() ? &quot;, activo&quot; : &quot;, inactivo&quot;) + describe(doctor));</span>
+        }
+<span class="fc" id="L145">        logger.info(&quot;Usuario {} actualizado: perfil {}, activo {}&quot;, user.getUsername(), user.getRole(), user.isActive());</span>
+<span class="fc" id="L146">        return toSummary(user);</span>
+    }
+
+    /**
+     * Restablece la contraseña de un usuario.
+     *
+     * @param id      identificador del usuario
+     * @param request nueva contraseña
+     * @throws BusinessException {@code 404 RESOURCE_NOT_FOUND} si no existe
+     */
+    @Transactional
+    public void changePassword(Long id, PasswordChangeRequest request) {
+<span class="fc" id="L158">        AppUser user = find(id);</span>
+<span class="fc" id="L159">        user.changePassword(passwordEncoder.encode(request.password()));</span>
+<span class="fc" id="L160">        auditService.record(AuditAction.USER_PASSWORD_CHANGED, user.getId(),</span>
+<span class="fc" id="L161">                &quot;Contraseña restablecida para el usuario &quot; + user.getUsername());</span>
+<span class="fc" id="L162">        logger.info(&quot;Contraseña restablecida para el usuario {}&quot;, user.getUsername());</span>
+<span class="fc" id="L163">    }</span>
+
+    /**
+     * Médico que corresponde al perfil: obligatorio y sin otro usuario para {@code DOCTOR}, ausente para el resto.
+     *
+     * @param role          perfil solicitado
+     * @param doctorId      médico indicado en la petición, puede ser nulo
+     * @param currentUserId usuario que se edita (se excluye de la comprobación de médico ya vinculado), o
+     *                      {@code null} en el alta
+     * @return el médico a vincular o {@code null}
+     */
+    private Doctor resolveDoctor(UserRole role, Long doctorId, Long currentUserId) {
+<span class="fc bfc" id="L175" title="All 2 branches covered.">        if (role != UserRole.DOCTOR) {</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">            if (doctorId != null) {</span>
+<span class="fc" id="L177">                throw BusinessException.invalidData(&quot;doctorId&quot;, &quot;Solo el perfil Médico lleva un médico vinculado.&quot;);</span>
+            }
+<span class="fc" id="L179">            return null;</span>
+        }
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        if (doctorId == null) {</span>
+<span class="fc" id="L182">            throw BusinessException.invalidData(&quot;doctorId&quot;, &quot;Selecciona el médico vinculado al usuario.&quot;);</span>
+        }
+<span class="fc" id="L184">        Doctor doctor = doctorRepository.findById(doctorId)</span>
+<span class="fc" id="L185">                .orElseThrow(() -&gt; BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND,</span>
+                        &quot;El médico seleccionado no existe.&quot;));
+<span class="fc" id="L187">        Optional&lt;AppUser&gt; linked = appUserRepository.findByDoctorId(doctorId);</span>
+<span class="pc bpc" id="L188" title="1 of 4 branches missed.">        if (linked.isPresent() &amp;&amp; !linked.get().getId().equals(currentUserId)) {</span>
+<span class="fc" id="L189">            throw BusinessException.conflict(ErrorCodes.DOCTOR_ALREADY_LINKED,</span>
+<span class="fc" id="L190">                    &quot;Ese médico ya tiene un usuario asignado (&quot; + linked.get().getUsername() + &quot;).&quot;);</span>
+        }
+<span class="fc" id="L192">        return doctor;</span>
+    }
+
+    private AppUser find(Long id) {
+<span class="fc" id="L196">        return appUserRepository.findWithDoctorById(id)</span>
+<span class="fc" id="L197">                .orElseThrow(() -&gt; BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND, &quot;El usuario no existe.&quot;));</span>
+    }
+
+    private UserSummary toSummary(AppUser user) {
+<span class="fc" id="L201">        return UserSummary.from(user, clock.getZone());</span>
+    }
+
+    private static String describe(Doctor doctor) {
+<span class="fc bfc" id="L205" title="All 2 branches covered.">        return doctor == null ? &quot;&quot; : &quot;, médico vinculado &quot; + doctor.getFullName();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

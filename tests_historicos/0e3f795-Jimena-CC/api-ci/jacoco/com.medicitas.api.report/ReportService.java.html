@@ -1,0 +1,507 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReportService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.report</a> &gt; <span class="el_source">ReportService.java</span></div><h1>ReportService.java</h1><pre class="source lang-java linenums">package com.medicitas.api.report;
+
+import com.google.common.base.Stopwatch;
+import com.google.common.collect.Sets;
+import com.medicitas.api.appointment.AppointmentRepository;
+import com.medicitas.api.appointment.AppointmentStatus;
+import com.medicitas.api.catalog.LocationRepository;
+import com.medicitas.api.catalog.SpecialtyRepository;
+import com.medicitas.api.common.BusinessException;
+import com.medicitas.api.common.ErrorCodes;
+import com.medicitas.api.report.ReportDtos.AppointmentFact;
+import com.medicitas.api.report.ReportDtos.AppointmentsReport;
+import com.medicitas.api.report.ReportDtos.CsvFile;
+import com.medicitas.api.report.ReportDtos.LocationStatusRow;
+import com.medicitas.api.report.ReportDtos.NoShowRateReport;
+import com.medicitas.api.report.ReportDtos.NoShowRow;
+import com.medicitas.api.report.ReportDtos.NoShowTotals;
+import com.medicitas.api.report.ReportDtos.OccupancyReport;
+import com.medicitas.api.report.ReportDtos.OccupancyRow;
+import com.medicitas.api.report.ReportDtos.OccupancyTotals;
+import com.medicitas.api.report.ReportDtos.SlotFact;
+import com.medicitas.api.report.ReportDtos.SpecialtyStatusRow;
+import com.medicitas.api.report.ReportDtos.StatusTotals;
+import com.medicitas.api.report.ReportDtos.XlsxFile;
+import com.medicitas.api.schedule.SlotRepository;
+import com.medicitas.api.schedule.SlotStatus;
+import org.apache.commons.lang3.StringUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.Function;
+
+/**
+ * Reportes del administrador (CU-025 a CU-027, RF-24 a RF-26): citas por estado, tasa de inasistencia y
+ * ocupación, con exportación a CSV.
+ *
+ * &lt;p&gt;Decisión de implementación: las cifras se calculan &lt;strong&gt;en memoria&lt;/strong&gt; sobre las citas y los cupos
+ * del rango (una consulta con {@code join fetch} cada uno) en lugar de con consultas JPQL agregadas. El rango
+ * está acotado a {@value #MAX_RANGE_DAYS} días y el volumen de una clínica de dos sedes es de miles de filas,
+ * no de millones; a cambio, un único recorrido alimenta los tres reportes y el CSV con exactamente las mismas
+ * cifras, y las funciones de cálculo ({@link #summarizeAppointments}, {@link #summarizeNoShow} y
+ * {@link #summarizeOccupancy}) son puras y se prueban sin base de datos.
+ */
+@Service
+public class ReportService {
+
+<span class="fc" id="L59">    private static final Logger logger = LoggerFactory.getLogger(ReportService.class);</span>
+
+    /** Máximo de días que abarca un reporte (un año, incluido el bisiesto). */
+    public static final int MAX_RANGE_DAYS = 366;
+
+    /** Estados de cita que ocupan un cupo: reservada, atendida o no asistida. */
+<span class="fc" id="L65">    static final Set&lt;AppointmentStatus&gt; OCCUPYING_STATUSES =</span>
+<span class="fc" id="L66">            Sets.immutableEnumSet(AppointmentStatus.BOOKED, AppointmentStatus.ATTENDED, AppointmentStatus.NO_SHOW);</span>
+
+    private static final int RATE_SCALE = 4;
+
+    /**
+     * Reportes exportables, identificados por el valor del parámetro {@code report}.
+     */
+<span class="fc" id="L73">    public enum ReportKind {</span>
+
+        /** Citas por estado. */
+<span class="fc" id="L76">        APPOINTMENTS(&quot;appointments&quot;, &quot;reporte-citas&quot;),</span>
+
+        /** Tasa de inasistencia por especialidad. */
+<span class="fc" id="L79">        NO_SHOW_RATE(&quot;no-show-rate&quot;, &quot;reporte-inasistencia&quot;),</span>
+
+        /** Ocupación por especialidad y sede. */
+<span class="fc" id="L82">        OCCUPANCY(&quot;occupancy&quot;, &quot;reporte-ocupacion&quot;);</span>
+
+        private final String param;
+        private final String filePrefix;
+
+<span class="fc" id="L87">        ReportKind(String param, String filePrefix) {</span>
+<span class="fc" id="L88">            this.param = param;</span>
+<span class="fc" id="L89">            this.filePrefix = filePrefix;</span>
+<span class="fc" id="L90">        }</span>
+
+        /**
+         * Valor del parámetro {@code report} de la exportación.
+         *
+         * @return el identificador en la URL
+         */
+        public String param() {
+<span class="fc" id="L98">            return param;</span>
+        }
+
+        /**
+         * Resuelve el reporte a partir del parámetro {@code report}.
+         *
+         * @param value valor recibido, por ejemplo {@code no-show-rate}
+         * @return el reporte
+         * @throws BusinessException {@code 400 INVALID_DATA} si no corresponde a ningún reporte
+         */
+        public static ReportKind fromParam(String value) {
+<span class="fc bfc" id="L109" title="All 2 branches covered.">            for (ReportKind kind : values()) {</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">                if (kind.param.equalsIgnoreCase(StringUtils.trimToEmpty(value))) {</span>
+<span class="fc" id="L111">                    return kind;</span>
+                }
+            }
+<span class="fc" id="L114">            throw BusinessException.invalidData(&quot;report&quot;,</span>
+                    &quot;El reporte debe ser appointments, no-show-rate u occupancy.&quot;);
+        }
+    }
+
+    private final AppointmentRepository appointmentRepository;
+    private final SlotRepository slotRepository;
+    private final SpecialtyRepository specialtyRepository;
+    private final LocationRepository locationRepository;
+
+    public ReportService(AppointmentRepository appointmentRepository, SlotRepository slotRepository,
+<span class="fc" id="L125">                         SpecialtyRepository specialtyRepository, LocationRepository locationRepository) {</span>
+<span class="fc" id="L126">        this.appointmentRepository = appointmentRepository;</span>
+<span class="fc" id="L127">        this.slotRepository = slotRepository;</span>
+<span class="fc" id="L128">        this.specialtyRepository = specialtyRepository;</span>
+<span class="fc" id="L129">        this.locationRepository = locationRepository;</span>
+<span class="fc" id="L130">    }</span>
+
+    /**
+     * Citas por estado en el rango, con desglose por especialidad y sede (RF-24).
+     *
+     * @param from        primera fecha de cita (inclusive)
+     * @param to          última fecha de cita (inclusive)
+     * @param specialtyId limita el reporte a una especialidad, opcional
+     * @param locationId  limita el reporte a una sede, opcional
+     * @return el reporte
+     * @throws BusinessException {@code 400 INVALID_DATA} si el rango no es válido,
+     *                           {@code 404 RESOURCE_NOT_FOUND} si la especialidad o la sede no existen
+     */
+    @Transactional(readOnly = true)
+    public AppointmentsReport appointments(LocalDate from, LocalDate to, Long specialtyId, Long locationId) {
+<span class="fc" id="L145">        validateRange(from, to);</span>
+<span class="fc bfc" id="L146" title="All 4 branches covered.">        if (specialtyId != null &amp;&amp; !specialtyRepository.existsById(specialtyId)) {</span>
+<span class="fc" id="L147">            throw BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND, &quot;La especialidad seleccionada no existe.&quot;);</span>
+        }
+<span class="pc bpc" id="L149" title="1 of 4 branches missed.">        if (locationId != null &amp;&amp; !locationRepository.existsById(locationId)) {</span>
+<span class="nc" id="L150">            throw BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND, &quot;La sede seleccionada no existe.&quot;);</span>
+        }
+<span class="fc" id="L152">        List&lt;AppointmentFact&gt; facts = appointmentFacts(from, to).stream()</span>
+<span class="fc bfc" id="L153" title="All 4 branches covered.">                .filter(fact -&gt; specialtyId == null || fact.specialtyId().equals(specialtyId))</span>
+<span class="fc bfc" id="L154" title="All 4 branches covered.">                .filter(fact -&gt; locationId == null || fact.locationId().equals(locationId))</span>
+<span class="fc" id="L155">                .toList();</span>
+<span class="fc" id="L156">        return summarizeAppointments(from, to, facts);</span>
+    }
+
+    /**
+     * Tasa de inasistencia por especialidad en el rango (RF-25).
+     *
+     * @param from primera fecha de cita (inclusive)
+     * @param to   última fecha de cita (inclusive)
+     * @return el reporte
+     * @throws BusinessException {@code 400 INVALID_DATA} si el rango no es válido
+     */
+    @Transactional(readOnly = true)
+    public NoShowRateReport noShowRate(LocalDate from, LocalDate to) {
+<span class="fc" id="L169">        validateRange(from, to);</span>
+<span class="fc" id="L170">        return summarizeNoShow(from, to, appointmentFacts(from, to));</span>
+    }
+
+    /**
+     * Ocupación por especialidad y sede en el rango (RF-26).
+     *
+     * @param from primera fecha (inclusive)
+     * @param to   última fecha (inclusive)
+     * @return el reporte
+     * @throws BusinessException {@code 400 INVALID_DATA} si el rango no es válido
+     */
+    @Transactional(readOnly = true)
+    public OccupancyReport occupancy(LocalDate from, LocalDate to) {
+<span class="fc" id="L183">        validateRange(from, to);</span>
+<span class="fc" id="L184">        List&lt;SlotFact&gt; slots = slotRepository.findWithDetailByRange(from, to).stream().map(SlotFact::from).toList();</span>
+<span class="fc" id="L185">        return summarizeOccupancy(from, to, slots, appointmentFacts(from, to));</span>
+    }
+
+    /**
+     * Exporta un reporte a CSV con las mismas cifras que su versión JSON.
+     *
+     * @param report {@code appointments}, {@code no-show-rate} u {@code occupancy}
+     * @param from   primera fecha (inclusive)
+     * @param to     última fecha (inclusive)
+     * @return el archivo con su nombre sugerido
+     * @throws BusinessException {@code 400 INVALID_DATA} si el reporte o el rango no son válidos
+     */
+    @Transactional(readOnly = true)
+    public CsvFile exportCsv(String report, LocalDate from, LocalDate to) {
+<span class="fc" id="L199">        return exportCsv(report, from, to, null, null);</span>
+    }
+
+    /**
+     * Exporta un reporte a CSV aplicando, en el reporte de citas, los mismos filtros de la pantalla.
+     *
+     * @param report      {@code appointments}, {@code no-show-rate} u {@code occupancy}
+     * @param from        primera fecha (inclusive)
+     * @param to          última fecha (inclusive)
+     * @param specialtyId limita el reporte de citas a una especialidad, opcional (los otros reportes lo ignoran)
+     * @param locationId  limita el reporte de citas a una sede, opcional (los otros reportes lo ignoran)
+     * @return el archivo con su nombre sugerido
+     * @throws BusinessException {@code 400 INVALID_DATA} si el reporte o el rango no son válidos,
+     *                           {@code 404 RESOURCE_NOT_FOUND} si la especialidad o la sede no existen
+     */
+    @Transactional(readOnly = true)
+    public CsvFile exportCsv(String report, LocalDate from, LocalDate to, Long specialtyId, Long locationId) {
+<span class="fc" id="L216">        ReportKind kind = ReportKind.fromParam(report);</span>
+<span class="fc bfc" id="L217" title="All 3 branches covered.">        byte[] content = switch (kind) {</span>
+<span class="fc" id="L218">            case APPOINTMENTS -&gt; toCsv(appointments(from, to, specialtyId, locationId));</span>
+<span class="fc" id="L219">            case NO_SHOW_RATE -&gt; toCsv(noShowRate(from, to));</span>
+<span class="fc" id="L220">            case OCCUPANCY -&gt; toCsv(occupancy(from, to));</span>
+        };
+<span class="fc" id="L222">        return new CsvFile(kind.filePrefix + &quot;_&quot; + from + &quot;_&quot; + to + &quot;.csv&quot;, content);</span>
+    }
+
+    /**
+     * Exporta un reporte a Excel ({@code .xlsx}, Apache POI) con las mismas cifras que su versión JSON y CSV.
+     *
+     * @param report      {@code appointments}, {@code no-show-rate} u {@code occupancy}
+     * @param from        primera fecha (inclusive)
+     * @param to          última fecha (inclusive)
+     * @param specialtyId limita el reporte de citas a una especialidad, opcional (los otros reportes lo ignoran)
+     * @param locationId  limita el reporte de citas a una sede, opcional (los otros reportes lo ignoran)
+     * @return el archivo con su nombre sugerido
+     * @throws BusinessException {@code 400 INVALID_DATA} si el reporte o el rango no son válidos,
+     *                           {@code 404 RESOURCE_NOT_FOUND} si la especialidad o la sede no existen
+     */
+    @Transactional(readOnly = true)
+    public XlsxFile exportXlsx(String report, LocalDate from, LocalDate to, Long specialtyId, Long locationId) {
+<span class="fc" id="L239">        ReportKind kind = ReportKind.fromParam(report);</span>
+<span class="fc" id="L240">        Stopwatch timer = Stopwatch.createStarted();</span>
+<span class="fc bfc" id="L241" title="All 3 branches covered.">        byte[] content = switch (kind) {</span>
+<span class="fc" id="L242">            case APPOINTMENTS -&gt; toXlsx(appointments(from, to, specialtyId, locationId));</span>
+<span class="fc" id="L243">            case NO_SHOW_RATE -&gt; toXlsx(noShowRate(from, to));</span>
+<span class="fc" id="L244">            case OCCUPANCY -&gt; toXlsx(occupancy(from, to));</span>
+        };
+<span class="fc" id="L246">        logger.info(&quot;Reporte {} exportado a Excel: {} bytes en {}&quot;, kind.param(), content.length, timer.stop());</span>
+<span class="fc" id="L247">        return new XlsxFile(kind.filePrefix + &quot;_&quot; + from + &quot;_&quot; + to + &quot;.xlsx&quot;, content);</span>
+    }
+
+    /**
+     * Valida que {@code from} no sea posterior a {@code to} y que el rango no supere {@link #MAX_RANGE_DAYS} días.
+     *
+     * @param from primera fecha
+     * @param to   última fecha
+     * @throws BusinessException {@code 400 INVALID_DATA} en el campo {@code to}
+     */
+    static void validateRange(LocalDate from, LocalDate to) {
+<span class="fc bfc" id="L258" title="All 2 branches covered.">        if (to.isBefore(from)) {</span>
+<span class="fc" id="L259">            throw BusinessException.invalidData(&quot;to&quot;, &quot;La fecha final debe ser igual o posterior a la fecha inicial.&quot;);</span>
+        }
+<span class="fc bfc" id="L261" title="All 2 branches covered.">        if (ChronoUnit.DAYS.between(from, to) + 1 &gt; MAX_RANGE_DAYS) {</span>
+<span class="fc" id="L262">            throw BusinessException.invalidData(&quot;to&quot;, &quot;El reporte puede abarcar como máximo &quot; + MAX_RANGE_DAYS + &quot; días.&quot;);</span>
+        }
+<span class="fc" id="L264">    }</span>
+
+    private List&lt;AppointmentFact&gt; appointmentFacts(LocalDate from, LocalDate to) {
+<span class="fc" id="L267">        return appointmentRepository.findWithDetailBySlotDateBetween(from, to).stream()</span>
+<span class="fc" id="L268">                .map(AppointmentFact::from)</span>
+<span class="fc" id="L269">                .toList();</span>
+    }
+
+    /**
+     * Cuenta las citas por estado en total, por especialidad y por sede.
+     *
+     * @param from  primera fecha del rango (solo se copia al reporte)
+     * @param to    última fecha del rango (solo se copia al reporte)
+     * @param facts citas del rango
+     * @return el reporte con los desgloses ordenados por nombre
+     */
+    public static AppointmentsReport summarizeAppointments(LocalDate from, LocalDate to, List&lt;AppointmentFact&gt; facts) {
+<span class="fc" id="L281">        StatusTotals totals = StatusTotals.EMPTY;</span>
+<span class="fc" id="L282">        Map&lt;String, SpecialtyStatusRow&gt; bySpecialty = new TreeMap&lt;&gt;();</span>
+<span class="fc" id="L283">        Map&lt;String, LocationStatusRow&gt; byLocation = new TreeMap&lt;&gt;();</span>
+<span class="fc bfc" id="L284" title="All 2 branches covered.">        for (AppointmentFact fact : facts) {</span>
+<span class="fc" id="L285">            totals = totals.plus(fact.status());</span>
+<span class="fc" id="L286">            bySpecialty.merge(sortKey(fact.specialtyName(), fact.specialtyId()),</span>
+<span class="fc" id="L287">                    new SpecialtyStatusRow(fact.specialtyId(), fact.specialtyName(), StatusTotals.EMPTY.plus(fact.status())),</span>
+<span class="fc" id="L288">                    (row, ignored) -&gt; new SpecialtyStatusRow(row.specialtyId(), row.specialtyName(), row.totals().plus(fact.status())));</span>
+<span class="fc" id="L289">            byLocation.merge(sortKey(fact.locationName(), fact.locationId()),</span>
+<span class="fc" id="L290">                    new LocationStatusRow(fact.locationId(), fact.locationName(), StatusTotals.EMPTY.plus(fact.status())),</span>
+<span class="fc" id="L291">                    (row, ignored) -&gt; new LocationStatusRow(row.locationId(), row.locationName(), row.totals().plus(fact.status())));</span>
+<span class="fc" id="L292">        }</span>
+<span class="fc" id="L293">        return new AppointmentsReport(from, to, totals, List.copyOf(bySpecialty.values()), List.copyOf(byLocation.values()));</span>
+    }
+
+    /**
+     * Calcula la tasa de inasistencia por especialidad: {@code noShow / (attended + noShow)}; las citas
+     * reservadas o anuladas no cuentan. Una especialidad sin atenciones ni inasistencias no aparece.
+     *
+     * @param from  primera fecha del rango (solo se copia al reporte)
+     * @param to    última fecha del rango (solo se copia al reporte)
+     * @param facts citas del rango
+     * @return el reporte con las filas ordenadas por nombre de especialidad
+     */
+    public static NoShowRateReport summarizeNoShow(LocalDate from, LocalDate to, List&lt;AppointmentFact&gt; facts) {
+<span class="fc" id="L306">        Map&lt;String, long[]&gt; counters = new TreeMap&lt;&gt;();</span>
+<span class="fc" id="L307">        Map&lt;String, AppointmentFact&gt; samples = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L308">        long attended = 0;</span>
+<span class="fc" id="L309">        long noShow = 0;</span>
+<span class="fc bfc" id="L310" title="All 2 branches covered.">        for (AppointmentFact fact : facts) {</span>
+<span class="fc bfc" id="L311" title="All 4 branches covered.">            if (fact.status() != AppointmentStatus.ATTENDED &amp;&amp; fact.status() != AppointmentStatus.NO_SHOW) {</span>
+<span class="fc" id="L312">                continue;</span>
+            }
+<span class="fc" id="L314">            String key = sortKey(fact.specialtyName(), fact.specialtyId());</span>
+<span class="fc" id="L315">            long[] counter = counters.computeIfAbsent(key, ignored -&gt; new long[2]);</span>
+<span class="fc" id="L316">            samples.putIfAbsent(key, fact);</span>
+<span class="fc bfc" id="L317" title="All 2 branches covered.">            if (fact.status() == AppointmentStatus.ATTENDED) {</span>
+<span class="fc" id="L318">                counter[0]++;</span>
+<span class="fc" id="L319">                attended++;</span>
+            } else {
+<span class="fc" id="L321">                counter[1]++;</span>
+<span class="fc" id="L322">                noShow++;</span>
+            }
+<span class="fc" id="L324">        }</span>
+<span class="fc" id="L325">        List&lt;NoShowRow&gt; rows = counters.entrySet().stream()</span>
+<span class="fc" id="L326">                .map(entry -&gt; {</span>
+<span class="fc" id="L327">                    AppointmentFact sample = samples.get(entry.getKey());</span>
+<span class="fc" id="L328">                    long[] counter = entry.getValue();</span>
+<span class="fc" id="L329">                    return new NoShowRow(sample.specialtyId(), sample.specialtyName(), counter[0], counter[1],</span>
+<span class="fc" id="L330">                            rate(counter[1], counter[0] + counter[1]));</span>
+                })
+<span class="fc" id="L332">                .toList();</span>
+<span class="fc" id="L333">        return new NoShowRateReport(from, to, rows, new NoShowTotals(attended, noShow, rate(noShow, attended + noShow)));</span>
+    }
+
+    /**
+     * Calcula la ocupación por especialidad y sede: citas reservadas, atendidas o no asistidas sobre los cupos
+     * generados en el rango, sin contar los bloqueados (que se informan aparte).
+     *
+     * @param from         primera fecha del rango (solo se copia al reporte)
+     * @param to           última fecha del rango (solo se copia al reporte)
+     * @param slots        cupos del rango, en cualquier estado
+     * @param appointments citas del rango, en cualquier estado
+     * @return el reporte con las filas ordenadas por especialidad y sede
+     */
+    public static OccupancyReport summarizeOccupancy(LocalDate from, LocalDate to, List&lt;SlotFact&gt; slots,
+                                                     List&lt;AppointmentFact&gt; appointments) {
+<span class="fc" id="L348">        Map&lt;String, long[]&gt; counters = new TreeMap&lt;&gt;();</span>
+<span class="fc" id="L349">        Map&lt;String, SlotFact&gt; samples = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L350">        Function&lt;SlotFact, String&gt; keyOf = slot -&gt; sortKey(slot.specialtyName(), slot.specialtyId())</span>
+<span class="fc" id="L351">                + &quot;|&quot; + sortKey(slot.locationName(), slot.locationId());</span>
+<span class="fc bfc" id="L352" title="All 2 branches covered.">        for (SlotFact slot : slots) {</span>
+<span class="fc" id="L353">            String key = keyOf.apply(slot);</span>
+<span class="fc" id="L354">            long[] counter = counters.computeIfAbsent(key, ignored -&gt; new long[3]);</span>
+<span class="fc" id="L355">            samples.putIfAbsent(key, slot);</span>
+<span class="fc bfc" id="L356" title="All 2 branches covered.">            if (slot.status() == SlotStatus.BLOCKED) {</span>
+<span class="fc" id="L357">                counter[1]++;</span>
+            } else {
+<span class="fc" id="L359">                counter[0]++;</span>
+            }
+<span class="fc" id="L361">        }</span>
+<span class="fc bfc" id="L362" title="All 2 branches covered.">        for (AppointmentFact appointment : appointments) {</span>
+<span class="fc bfc" id="L363" title="All 2 branches covered.">            if (!OCCUPYING_STATUSES.contains(appointment.status())) {</span>
+<span class="fc" id="L364">                continue;</span>
+            }
+<span class="fc" id="L366">            String key = sortKey(appointment.specialtyName(), appointment.specialtyId())</span>
+<span class="fc" id="L367">                    + &quot;|&quot; + sortKey(appointment.locationName(), appointment.locationId());</span>
+<span class="fc" id="L368">            long[] counter = counters.computeIfAbsent(key, ignored -&gt; new long[3]);</span>
+<span class="fc" id="L369">            samples.putIfAbsent(key, new SlotFact(appointment.specialtyId(), appointment.specialtyName(),</span>
+<span class="fc" id="L370">                    appointment.locationId(), appointment.locationName(), null));</span>
+<span class="fc" id="L371">            counter[2]++;</span>
+<span class="fc" id="L372">        }</span>
+<span class="fc" id="L373">        long slotsTotal = 0;</span>
+<span class="fc" id="L374">        long slotsBlocked = 0;</span>
+<span class="fc" id="L375">        long slotsBooked = 0;</span>
+<span class="fc" id="L376">        List&lt;OccupancyRow&gt; rows = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L377" title="All 2 branches covered.">        for (Map.Entry&lt;String, long[]&gt; entry : counters.entrySet()) {</span>
+<span class="fc" id="L378">            SlotFact sample = samples.get(entry.getKey());</span>
+<span class="fc" id="L379">            long[] counter = entry.getValue();</span>
+<span class="fc" id="L380">            slotsTotal += counter[0];</span>
+<span class="fc" id="L381">            slotsBlocked += counter[1];</span>
+<span class="fc" id="L382">            slotsBooked += counter[2];</span>
+<span class="fc" id="L383">            rows.add(new OccupancyRow(sample.specialtyId(), sample.specialtyName(), sample.locationId(),</span>
+<span class="fc" id="L384">                    sample.locationName(), counter[0], counter[1], counter[2], rate(counter[2], counter[0])));</span>
+<span class="fc" id="L385">        }</span>
+<span class="fc" id="L386">        return new OccupancyReport(from, to, List.copyOf(rows),</span>
+<span class="fc" id="L387">                new OccupancyTotals(slotsTotal, slotsBlocked, slotsBooked, rate(slotsBooked, slotsTotal)));</span>
+    }
+
+    /**
+     * Proporción con cuatro decimales; 0 si el denominador es 0.
+     *
+     * @param numerator   numerador
+     * @param denominator denominador
+     * @return la tasa entre 0 y 1
+     */
+    static double rate(long numerator, long denominator) {
+<span class="fc bfc" id="L398" title="All 2 branches covered.">        if (denominator == 0) {</span>
+<span class="fc" id="L399">            return 0.0;</span>
+        }
+<span class="fc" id="L401">        return BigDecimal.valueOf(numerator)</span>
+<span class="fc" id="L402">                .divide(BigDecimal.valueOf(denominator), RATE_SCALE, RoundingMode.HALF_UP)</span>
+<span class="fc" id="L403">                .doubleValue();</span>
+    }
+
+    /**
+     * CSV del reporte de citas: una fila por especialidad, una por sede y la fila total.
+     *
+     * @param report reporte calculado
+     * @return el archivo
+     */
+    static byte[] toCsv(AppointmentsReport report) {
+<span class="fc" id="L413">        return fill(new CsvWriter(), report).toBytes();</span>
+    }
+
+    /**
+     * CSV de la tasa de inasistencia: una fila por especialidad y la fila total.
+     *
+     * @param report reporte calculado
+     * @return el archivo
+     */
+    static byte[] toCsv(NoShowRateReport report) {
+<span class="fc" id="L423">        return fill(new CsvWriter(), report).toBytes();</span>
+    }
+
+    /**
+     * CSV de la ocupación: una fila por especialidad y sede y la fila total.
+     *
+     * @param report reporte calculado
+     * @return el archivo
+     */
+    static byte[] toCsv(OccupancyReport report) {
+<span class="fc" id="L433">        return fill(new CsvWriter(), report).toBytes();</span>
+    }
+
+    /**
+     * Excel del reporte de citas: las mismas filas que el CSV.
+     *
+     * @param report reporte calculado
+     * @return el libro {@code .xlsx}
+     */
+    static byte[] toXlsx(AppointmentsReport report) {
+<span class="fc" id="L443">        return fill(new XlsxWriter(&quot;Citas por estado&quot;), report).toBytes();</span>
+    }
+
+    /**
+     * Excel de la tasa de inasistencia: las mismas filas que el CSV.
+     *
+     * @param report reporte calculado
+     * @return el libro {@code .xlsx}
+     */
+    static byte[] toXlsx(NoShowRateReport report) {
+<span class="fc" id="L453">        return fill(new XlsxWriter(&quot;Tasa de inasistencia&quot;), report).toBytes();</span>
+    }
+
+    /**
+     * Excel de la ocupación: las mismas filas que el CSV.
+     *
+     * @param report reporte calculado
+     * @return el libro {@code .xlsx}
+     */
+    static byte[] toXlsx(OccupancyReport report) {
+<span class="fc" id="L463">        return fill(new XlsxWriter(&quot;Ocupación&quot;), report).toBytes();</span>
+    }
+
+    private static TabularWriter fill(TabularWriter table, AppointmentsReport report) {
+<span class="fc" id="L467">        table.row(&quot;grupo&quot;, &quot;nombre&quot;, &quot;reservadas&quot;, &quot;atendidas&quot;, &quot;anuladas&quot;, &quot;inasistencias&quot;, &quot;total&quot;);</span>
+<span class="fc bfc" id="L468" title="All 2 branches covered.">        for (SpecialtyStatusRow row : report.bySpecialty()) {</span>
+<span class="fc" id="L469">            appendTotals(table, &quot;Especialidad&quot;, row.specialtyName(), row.totals());</span>
+<span class="fc" id="L470">        }</span>
+<span class="fc bfc" id="L471" title="All 2 branches covered.">        for (LocationStatusRow row : report.byLocation()) {</span>
+<span class="fc" id="L472">            appendTotals(table, &quot;Sede&quot;, row.locationName(), row.totals());</span>
+<span class="fc" id="L473">        }</span>
+<span class="fc" id="L474">        appendTotals(table, &quot;Total&quot;, &quot;Todas&quot;, report.totals());</span>
+<span class="fc" id="L475">        return table;</span>
+    }
+
+    private static TabularWriter fill(TabularWriter table, NoShowRateReport report) {
+<span class="fc" id="L479">        table.row(&quot;especialidad&quot;, &quot;atendidas&quot;, &quot;inasistencias&quot;, &quot;tasa_inasistencia&quot;);</span>
+<span class="fc bfc" id="L480" title="All 2 branches covered.">        for (NoShowRow row : report.bySpecialty()) {</span>
+<span class="fc" id="L481">            table.row(row.specialtyName(), row.attended(), row.noShow(), row.rate());</span>
+<span class="fc" id="L482">        }</span>
+<span class="fc" id="L483">        table.row(&quot;Total&quot;, report.total().attended(), report.total().noShow(), report.total().rate());</span>
+<span class="fc" id="L484">        return table;</span>
+    }
+
+    private static TabularWriter fill(TabularWriter table, OccupancyReport report) {
+<span class="fc" id="L488">        table.row(&quot;especialidad&quot;, &quot;sede&quot;, &quot;cupos&quot;, &quot;cupos_bloqueados&quot;, &quot;cupos_ocupados&quot;, &quot;tasa_ocupacion&quot;);</span>
+<span class="fc bfc" id="L489" title="All 2 branches covered.">        for (OccupancyRow row : report.rows()) {</span>
+<span class="fc" id="L490">            table.row(row.specialtyName(), row.locationName(), row.slotsTotal(), row.slotsBlocked(),</span>
+<span class="fc" id="L491">                    row.slotsBooked(), row.rate());</span>
+<span class="fc" id="L492">        }</span>
+<span class="fc" id="L493">        table.row(&quot;Total&quot;, &quot;Todas&quot;, report.total().slotsTotal(), report.total().slotsBlocked(),</span>
+<span class="fc" id="L494">                report.total().slotsBooked(), report.total().rate());</span>
+<span class="fc" id="L495">        return table;</span>
+    }
+
+    private static void appendTotals(TabularWriter table, String group, String name, StatusTotals totals) {
+<span class="fc" id="L499">        table.row(group, name, totals.booked(), totals.attended(), totals.cancelled(), totals.noShow(), totals.total());</span>
+<span class="fc" id="L500">    }</span>
+
+    /** Clave de orden por nombre y, a igual nombre, por id. */
+    private static String sortKey(String name, Long id) {
+<span class="fc" id="L504">        return name + &quot;#&quot; + id;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

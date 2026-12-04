@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>NotificationStateService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.messaging</a> &gt; <span class="el_source">NotificationStateService.java</span></div><h1>NotificationStateService.java</h1><pre class="source lang-java linenums">package com.medicitas.api.messaging;
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+@Service
+@Profile(&quot;broker-publisher&quot;)
+public class NotificationStateService {
+    private final JdbcTemplate jdbc;
+<span class="nc" id="L10">    public NotificationStateService(JdbcTemplate jdbc){this.jdbc=jdbc;}</span>
+    @Transactional
+    public String apply(InternalNotificationController.Outcome r){
+<span class="nc" id="L13">        var event=jdbc.queryForList(&quot;SELECT outcome FROM notification_outbox WHERE id=? AND notification_id=? AND attempt=? FOR UPDATE&quot;,r.eventId(),r.notificationId(),r.attempt());</span>
+<span class="nc bnc" id="L14" title="All 2 branches missed.">        if(event.isEmpty())return &quot;ignored&quot;;</span>
+<span class="nc" id="L15">        String previous=(String)event.getFirst().get(&quot;outcome&quot;);</span>
+<span class="nc bnc" id="L16" title="All 2 branches missed.">        if(previous!=null)return previous;</span>
+<span class="nc" id="L17">        var rows=jdbc.queryForList(&quot;SELECT n.type,a.status AS appointment_status FROM notification n JOIN appointment a ON a.id=n.appointment_id WHERE n.id=? AND n.attempts=? AND n.status='PENDING' AND n.scheduled_for&lt;=now() FOR UPDATE OF n&quot;,r.notificationId(),r.attempt());</span>
+        String result;
+<span class="nc bnc" id="L19" title="All 2 branches missed.">        if(rows.isEmpty())result=&quot;ignored&quot;;</span>
+<span class="nc bnc" id="L20" title="All 4 branches missed.">        else if(!&quot;CANCELLATION&quot;.equals(rows.getFirst().get(&quot;type&quot;)) &amp;&amp; !&quot;BOOKED&quot;.equals(rows.getFirst().get(&quot;appointment_status&quot;))) {</span>
+<span class="nc" id="L21">            jdbc.update(&quot;UPDATE notification SET status='CANCELLED' WHERE id=?&quot;,r.notificationId());result=&quot;cancelled&quot;;</span>
+<span class="nc bnc" id="L22" title="All 2 branches missed.">        } else if(r.simulatedFailure()) {</span>
+<span class="nc" id="L23">            jdbc.update(&quot;UPDATE notification SET attempts=attempts+1,error_detail='Falla simulada del proveedor',status=CASE WHEN attempts+1&gt;=? THEN 'FAILED' ELSE 'PENDING' END,scheduled_for=CASE WHEN attempts+1&gt;=? THEN scheduled_for ELSE now()+make_interval(mins =&gt; ?) END WHERE id=?&quot;,r.maxAttempts(),r.maxAttempts(),r.retryMinutes(),r.notificationId());</span>
+<span class="nc bnc" id="L24" title="All 2 branches missed.">            result=r.attempt()+1&gt;=r.maxAttempts()?&quot;failed&quot;:&quot;retry&quot;;</span>
+        } else {
+<span class="nc" id="L26">            jdbc.update(&quot;UPDATE notification SET status='SENT',attempts=attempts+1,sent_at=now(),provider_message_id=?,error_detail=NULL WHERE id=?&quot;,&quot;SIM-&quot;+r.eventId(),r.notificationId());result=&quot;sent&quot;;</span>
+        }
+<span class="nc" id="L28">        jdbc.update(&quot;UPDATE notification_outbox SET outcome=? WHERE id=?&quot;,result,r.eventId());</span>
+<span class="nc" id="L29">        return result;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

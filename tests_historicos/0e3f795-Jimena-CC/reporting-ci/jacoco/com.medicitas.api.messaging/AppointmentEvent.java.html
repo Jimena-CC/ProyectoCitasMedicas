@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AppointmentEvent.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">reporting-service</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.messaging</a> &gt; <span class="el_source">AppointmentEvent.java</span></div><h1>AppointmentEvent.java</h1><pre class="source lang-java linenums">package com.medicitas.api.messaging;
+import java.time.OffsetDateTime;
+import java.util.Set;
+<span class="fc" id="L4">public record AppointmentEvent(long eventId,int eventVersion,String eventType,long appointmentId,String status,String occurredAt) {</span>
+    public boolean valid(){
+<span class="pc bpc" id="L6" title="5 of 12 branches missed.">        if(eventId&lt;1||appointmentId&lt;1||eventVersion!=1||eventType==null||status==null||occurredAt==null)return false;</span>
+<span class="pc" id="L7">        try{OffsetDateTime.parse(occurredAt);}catch(RuntimeException e){return false;}</span>
+<span class="pc bpc" id="L8" title="3 of 4 branches missed.">        return switch(eventType){</span>
+<span class="fc" id="L9">            case &quot;appointment.created.v1&quot;, &quot;appointment.rescheduled.v1&quot; -&gt; status.equals(&quot;BOOKED&quot;);</span>
+<span class="nc" id="L10">            case &quot;appointment.cancelled.v1&quot; -&gt; status.equals(&quot;CANCELLED&quot;);</span>
+<span class="nc" id="L11">            case &quot;appointment.attendance-recorded.v1&quot; -&gt; Set.of(&quot;ATTENDED&quot;,&quot;NO_SHOW&quot;).contains(status);</span>
+<span class="nc" id="L12">            default -&gt; false;</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

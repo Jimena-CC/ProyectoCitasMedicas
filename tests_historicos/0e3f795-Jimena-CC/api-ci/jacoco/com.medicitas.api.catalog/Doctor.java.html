@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Doctor.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.catalog</a> &gt; <span class="el_source">Doctor.java</span></div><h1>Doctor.java</h1><pre class="source lang-java linenums">package com.medicitas.api.catalog;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name = &quot;doctor&quot;)
+public class Doctor {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = &quot;id&quot;)
+    private Long id;
+
+    /** Colegio Médico del Perú (CMP). */
+    @Column(name = &quot;license&quot;, nullable = false, unique = true, length = 10)
+    private String license;
+
+    /** Registro Nacional de Especialista (RNE). */
+    @Column(name = &quot;specialist_registry&quot;, length = 10)
+    private String specialistRegistry;
+
+    @Column(name = &quot;first_names&quot;, nullable = false, length = 100)
+    private String firstNames;
+
+    @Column(name = &quot;last_names&quot;, nullable = false, length = 100)
+    private String lastNames;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = &quot;specialty_id&quot;, nullable = false)
+    private Specialty specialty;
+
+<span class="fc" id="L40">    @Column(name = &quot;active&quot;, nullable = false)</span>
+    private boolean active = true;
+
+<span class="fc" id="L43">    protected Doctor() {</span>
+<span class="fc" id="L44">    }</span>
+
+<span class="fc" id="L46">    public Doctor(String license, String specialistRegistry, String firstNames, String lastNames, Specialty specialty) {</span>
+<span class="fc" id="L47">        this.license = license;</span>
+<span class="fc" id="L48">        this.specialistRegistry = specialistRegistry;</span>
+<span class="fc" id="L49">        this.firstNames = firstNames;</span>
+<span class="fc" id="L50">        this.lastNames = lastNames;</span>
+<span class="fc" id="L51">        this.specialty = specialty;</span>
+<span class="fc" id="L52">    }</span>
+
+    public String getFullName() {
+<span class="fc" id="L55">        return firstNames + &quot; &quot; + lastNames;</span>
+    }
+
+    public Long getId() {
+<span class="fc" id="L59">        return id;</span>
+    }
+
+    public String getLicense() {
+<span class="fc" id="L63">        return license;</span>
+    }
+
+    public String getSpecialistRegistry() {
+<span class="fc" id="L67">        return specialistRegistry;</span>
+    }
+
+    public String getFirstNames() {
+<span class="fc" id="L71">        return firstNames;</span>
+    }
+
+    public String getLastNames() {
+<span class="fc" id="L75">        return lastNames;</span>
+    }
+
+    public Specialty getSpecialty() {
+<span class="fc" id="L79">        return specialty;</span>
+    }
+
+    public boolean isActive() {
+<span class="fc" id="L83">        return active;</span>
+    }
+
+    // Issue #46: edición desde el panel de administración
+
+    /**
+     * Actualiza los datos editables del médico.
+     *
+     * @param license            número de colegiatura (CMP), único
+     * @param specialistRegistry registro de especialista (RNE), puede ser nulo
+     * @param firstNames         nombres
+     * @param lastNames          apellidos
+     * @param specialty          especialidad que atiende
+     */
+    public void update(String license, String specialistRegistry, String firstNames, String lastNames,
+                       Specialty specialty) {
+<span class="fc" id="L99">        this.license = license;</span>
+<span class="fc" id="L100">        this.specialistRegistry = specialistRegistry;</span>
+<span class="fc" id="L101">        this.firstNames = firstNames;</span>
+<span class="fc" id="L102">        this.lastNames = lastNames;</span>
+<span class="fc" id="L103">        this.specialty = specialty;</span>
+<span class="fc" id="L104">    }</span>
+
+    /**
+     * Activa o desactiva al médico; los cupos de un médico inactivo no se muestran en el kiosko.
+     *
+     * @param active {@code true} para que vuelva a atender
+     */
+    public void setActive(boolean active) {
+<span class="fc" id="L112">        this.active = active;</span>
+<span class="fc" id="L113">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

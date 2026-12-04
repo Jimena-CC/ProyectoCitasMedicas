@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PatientDtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.patient</a> &gt; <span class="el_source">PatientDtos.java</span></div><h1>PatientDtos.java</h1><pre class="source lang-java linenums">package com.medicitas.api.patient;
+
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Past;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+
+import java.time.LocalDate;
+
+public final class PatientDtos {
+
+    private PatientDtos() {
+    }
+
+<span class="fc" id="L17">    public record PatientRequest(</span>
+            @NotNull(message = &quot;Selecciona el tipo de documento.&quot;)
+            DocumentType documentType,
+
+            @NotBlank(message = &quot;Ingresa tu número de documento.&quot;)
+            String documentNumber,
+
+            @NotBlank(message = &quot;Ingresa tus nombres.&quot;)
+            @Size(max = 100, message = &quot;Los nombres no pueden superar los 100 caracteres.&quot;)
+            String firstNames,
+
+            @NotBlank(message = &quot;Ingresa tus apellidos.&quot;)
+            @Size(max = 100, message = &quot;Los apellidos no pueden superar los 100 caracteres.&quot;)
+            String lastNames,
+
+            @NotNull(message = &quot;Ingresa tu fecha de nacimiento.&quot;)
+            @Past(message = &quot;La fecha de nacimiento debe ser anterior a hoy.&quot;)
+            LocalDate birthDate,
+
+            @Pattern(regexp = &quot;[MF]&quot;, message = &quot;El sexo debe ser M o F.&quot;)
+            String sex,
+
+            @NotBlank(message = &quot;Ingresa tu número de celular.&quot;)
+            @Pattern(regexp = &quot;9\\d{8}&quot;, message = &quot;El celular debe tener 9 dígitos y empezar con 9.&quot;)
+            String phone,
+
+            @NotBlank(message = &quot;Ingresa tu correo electrónico.&quot;)
+            @Email(message = &quot;Ingresa un correo electrónico válido.&quot;)
+            @Size(max = 120, message = &quot;El correo no puede superar los 120 caracteres.&quot;)
+            String email,
+
+            Boolean acceptsNotifications) {
+    }
+
+<span class="fc" id="L51">    public record InsuranceRequest(</span>
+            Long planId,
+
+            @Size(max = 30, message = &quot;El número de póliza no puede superar los 30 caracteres.&quot;)
+            String policyNumber) {
+    }
+
+<span class="fc" id="L58">    public record InsuranceResponse(</span>
+            Long patientInsuranceId,
+            String insurer,
+            String plan,
+            String policyNumber,
+            CoverageStatus coverageStatus) {
+    }
+
+<span class="fc" id="L66">    public record PatientResponse(</span>
+            Long id,
+            DocumentType documentType,
+            String documentNumber,
+            String firstNames,
+            String lastNames,
+            LocalDate birthDate,
+            String phone,
+            String email,
+            InsuranceResponse insurance) {
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

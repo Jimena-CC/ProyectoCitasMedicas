@@ -1,0 +1,22 @@
+
+> medicitas-backoffice@0.0.0 build
+> tsc -b && vite build
+
+[36mvite v8.3.4 [32mbuilding client environment for production...[36m[39m
+[warn] `advancedChunks` option is deprecated, please use `codeSplitting` instead.
+transforming...
+✓ 1193 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                          0.83 kB │ gzip:  0.40 kB
+dist/assets/bricolage-grotesque-vietnamese-opsz-normal-D9N6E8K1.woff2   12.98 kB
+dist/assets/bricolage-grotesque-latin-ext-opsz-normal-IcJDqblK.woff2    30.73 kB
+dist/assets/bricolage-grotesque-latin-opsz-normal-Cre6nC2_.woff2        76.88 kB
+dist/assets/index-BFZh9eaC.css                                          91.45 kB │ gzip: 15.77 kB
+dist/assets/rolldown-runtime-WkwZ5CU-.js                                 0.59 kB │ gzip:  0.36 kB
+dist/assets/data-ldoaHuft.js                                           111.43 kB │ gzip: 29.50 kB
+dist/assets/index-DFSBDAPc.js                                          264.28 kB │ gzip: 68.88 kB
+dist/assets/react-DQeegY79.js                                          315.43 kB │ gzip: 99.46 kB
+dist/assets/ui-B4k-lrOe.js                                             342.31 kB │ gzip: 95.77 kB
+
+[32m✓ built in 450ms[39m

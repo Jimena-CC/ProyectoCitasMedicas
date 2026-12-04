@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Specialty.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.catalog</a> &gt; <span class="el_source">Specialty.java</span></div><h1>Specialty.java</h1><pre class="source lang-java linenums">package com.medicitas.api.catalog;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name = &quot;specialty&quot;)
+public class Specialty {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = &quot;id&quot;)
+    private Long id;
+
+    @Column(name = &quot;name&quot;, nullable = false, unique = true, length = 120)
+    private String name;
+
+    @Column(name = &quot;description&quot;, columnDefinition = &quot;text&quot;)
+    private String description;
+
+<span class="fc" id="L25">    @Column(name = &quot;appointment_minutes&quot;, nullable = false)</span>
+<span class="fc" id="L26">    private Short appointmentMinutes = 20;</span>
+
+<span class="fc" id="L28">    @Column(name = &quot;active&quot;, nullable = false)</span>
+    private boolean active = true;
+
+<span class="fc" id="L31">    protected Specialty() {</span>
+<span class="fc" id="L32">    }</span>
+
+<span class="fc" id="L34">    public Specialty(String name, String description, short appointmentMinutes) {</span>
+<span class="fc" id="L35">        this.name = name;</span>
+<span class="fc" id="L36">        this.description = description;</span>
+<span class="fc" id="L37">        this.appointmentMinutes = appointmentMinutes;</span>
+<span class="fc" id="L38">    }</span>
+
+    public Long getId() {
+<span class="fc" id="L41">        return id;</span>
+    }
+
+    public String getName() {
+<span class="fc" id="L45">        return name;</span>
+    }
+
+    public String getDescription() {
+<span class="fc" id="L49">        return description;</span>
+    }
+
+    public Short getAppointmentMinutes() {
+<span class="fc" id="L53">        return appointmentMinutes;</span>
+    }
+
+    public boolean isActive() {
+<span class="fc" id="L57">        return active;</span>
+    }
+
+    // Issue #46: edición desde el panel de administración
+
+    /**
+     * Actualiza los datos editables de la especialidad.
+     *
+     * @param name               nombre único de la especialidad
+     * @param description        descripción visible en el kiosko, puede ser nula
+     * @param appointmentMinutes duración de cada cita en minutos
+     */
+    public void update(String name, String description, short appointmentMinutes) {
+<span class="fc" id="L70">        this.name = name;</span>
+<span class="fc" id="L71">        this.description = description;</span>
+<span class="fc" id="L72">        this.appointmentMinutes = appointmentMinutes;</span>
+<span class="fc" id="L73">    }</span>
+
+    /**
+     * Activa o desactiva la especialidad; una especialidad inactiva no se ofrece en el kiosko.
+     *
+     * @param active {@code true} para ofrecerla
+     */
+    public void setActive(boolean active) {
+<span class="fc" id="L81">        this.active = active;</span>
+<span class="fc" id="L82">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

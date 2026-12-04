@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AppUser.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.security</a> &gt; <span class="el_source">AppUser.java</span></div><h1>AppUser.java</h1><pre class="source lang-java linenums">package com.medicitas.api.security;
+
+import com.medicitas.api.catalog.Doctor;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OneToOne;
+import jakarta.persistence.Table;
+
+import java.time.Instant;
+
+/**
+ * Usuario del personal de la clínica (tabla {@code app_user}).
+ * La contraseña se guarda únicamente como hash BCrypt; un usuario con perfil {@link UserRole#DOCTOR}
+ * queda vinculado a su ficha de {@link Doctor} para consultar solo su propia agenda.
+ */
+@Entity
+@Table(name = &quot;app_user&quot;)
+public class AppUser {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = &quot;id&quot;)
+    private Long id;
+
+    @Column(name = &quot;username&quot;, nullable = false, unique = true, length = 50)
+    private String username;
+
+    /** Hash BCrypt de la contraseña (60 caracteres; la columna admite 72). */
+    @Column(name = &quot;password_hash&quot;, nullable = false, length = 72)
+    private String passwordHash;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = &quot;role&quot;, nullable = false, length = 15)
+    private UserRole role;
+
+    /** Médico asociado; solo tiene valor para el perfil {@link UserRole#DOCTOR}. */
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = &quot;doctor_id&quot;, unique = true)
+    private Doctor doctor;
+
+<span class="fc" id="L48">    @Column(name = &quot;active&quot;, nullable = false)</span>
+    private boolean active = true;
+
+    @Column(name = &quot;last_access&quot;)
+    private Instant lastAccess;
+
+<span class="fc" id="L54">    protected AppUser() {</span>
+<span class="fc" id="L55">    }</span>
+
+    /**
+     * Crea un usuario activo.
+     *
+     * @param username     nombre de usuario único, sin distinguir mayúsculas al iniciar sesión
+     * @param passwordHash hash BCrypt de la contraseña, nunca la contraseña en claro
+     * @param role         perfil del usuario
+     * @param doctor       médico vinculado, obligatorio para {@link UserRole#DOCTOR} y nulo para el resto
+     */
+<span class="fc" id="L65">    public AppUser(String username, String passwordHash, UserRole role, Doctor doctor) {</span>
+<span class="fc" id="L66">        this.username = username;</span>
+<span class="fc" id="L67">        this.passwordHash = passwordHash;</span>
+<span class="fc" id="L68">        this.role = role;</span>
+<span class="fc" id="L69">        this.doctor = doctor;</span>
+<span class="fc" id="L70">    }</span>
+
+    /**
+     * Registra el momento del último inicio de sesión correcto.
+     *
+     * @param now instante del inicio de sesión
+     */
+    public void touchLastAccess(Instant now) {
+<span class="fc" id="L78">        this.lastAccess = now;</span>
+<span class="fc" id="L79">    }</span>
+
+    /**
+     * Activa o desactiva el usuario; un usuario inactivo no puede iniciar sesión.
+     *
+     * @param active {@code true} para permitir el acceso
+     */
+    public void setActive(boolean active) {
+<span class="fc" id="L87">        this.active = active;</span>
+<span class="fc" id="L88">    }</span>
+
+    /**
+     * Cambia el perfil del usuario. Aplica en la siguiente petición con token, porque la autoridad
+     * se construye con el rol guardado en la base y no con el claim del token.
+     *
+     * @param role nuevo perfil
+     */
+    public void changeRole(UserRole role) {
+<span class="fc" id="L97">        this.role = role;</span>
+<span class="fc" id="L98">    }</span>
+
+    /**
+     * Reemplaza el hash de la contraseña.
+     *
+     * @param passwordHash nuevo hash BCrypt
+     */
+    public void changePassword(String passwordHash) {
+<span class="fc" id="L106">        this.passwordHash = passwordHash;</span>
+<span class="fc" id="L107">    }</span>
+
+    /**
+     * Nombre para mostrar en la interfaz: el nombre completo del médico cuando hay uno vinculado
+     * o el nombre de usuario en caso contrario.
+     *
+     * @return el nombre visible del usuario
+     */
+    public String getDisplayName() {
+<span class="fc bfc" id="L116" title="All 2 branches covered.">        return doctor != null ? doctor.getFullName() : username;</span>
+    }
+
+    /**
+     * Identificador del médico vinculado.
+     *
+     * @return el id del médico o {@code null} si el usuario no es médico
+     */
+    public Long getDoctorId() {
+<span class="fc bfc" id="L125" title="All 2 branches covered.">        return doctor != null ? doctor.getId() : null;</span>
+    }
+
+    public Long getId() {
+<span class="fc" id="L129">        return id;</span>
+    }
+
+    public String getUsername() {
+<span class="fc" id="L133">        return username;</span>
+    }
+
+    public String getPasswordHash() {
+<span class="fc" id="L137">        return passwordHash;</span>
+    }
+
+    public UserRole getRole() {
+<span class="fc" id="L141">        return role;</span>
+    }
+
+    public Doctor getDoctor() {
+<span class="fc" id="L145">        return doctor;</span>
+    }
+
+    public boolean isActive() {
+<span class="fc" id="L149">        return active;</span>
+    }
+
+    public Instant getLastAccess() {
+<span class="fc" id="L153">        return lastAccess;</span>
+    }
+
+    // Issue #46: administración de usuarios
+
+    /**
+     * Vincula (o desvincula, con {@code null}) la ficha de médico del usuario.
+     *
+     * @param doctor médico vinculado para el perfil {@link UserRole#DOCTOR}, o {@code null} para los demás perfiles
+     */
+    public void linkDoctor(Doctor doctor) {
+<span class="fc" id="L164">        this.doctor = doctor;</span>
+<span class="fc" id="L165">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

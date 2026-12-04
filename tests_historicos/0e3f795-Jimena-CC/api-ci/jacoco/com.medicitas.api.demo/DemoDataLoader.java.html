@@ -1,0 +1,503 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DemoDataLoader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.demo</a> &gt; <span class="el_source">DemoDataLoader.java</span></div><h1>DemoDataLoader.java</h1><pre class="source lang-java linenums">package com.medicitas.api.demo;
+
+import com.medicitas.api.appointment.Appointment;
+import com.medicitas.api.appointment.AppointmentCodeGenerator;
+import com.medicitas.api.appointment.AppointmentEvent;
+import com.medicitas.api.appointment.AppointmentHistory;
+import com.medicitas.api.appointment.AppointmentHistoryRepository;
+import com.medicitas.api.appointment.AppointmentRepository;
+import com.medicitas.api.appointment.AppointmentStatus;
+import com.medicitas.api.appointment.BookingChannel;
+import com.medicitas.api.catalog.Doctor;
+import com.medicitas.api.catalog.DoctorRepository;
+import com.medicitas.api.catalog.InsurancePlan;
+import com.medicitas.api.catalog.InsurancePlanRepository;
+import com.medicitas.api.catalog.Insurer;
+import com.medicitas.api.catalog.InsurerRepository;
+import com.medicitas.api.catalog.Location;
+import com.medicitas.api.catalog.LocationRepository;
+import com.medicitas.api.catalog.LocationSpecialty;
+import com.medicitas.api.catalog.LocationSpecialtyRepository;
+import com.medicitas.api.catalog.Specialty;
+import com.medicitas.api.catalog.SpecialtyRepository;
+import com.medicitas.api.notification.Notification;
+import com.medicitas.api.notification.NotificationChannel;
+import com.medicitas.api.notification.NotificationRepository;
+import com.medicitas.api.notification.NotificationType;
+import com.medicitas.api.patient.CoverageStatus;
+import com.medicitas.api.patient.DocumentType;
+import com.medicitas.api.patient.Patient;
+import com.medicitas.api.patient.PatientInsurance;
+import com.medicitas.api.patient.PatientInsuranceRepository;
+import com.medicitas.api.patient.PatientRepository;
+import com.medicitas.api.schedule.Slot;
+import com.medicitas.api.schedule.SlotRepository;
+import com.medicitas.api.schedule.SlotStatus;
+import com.medicitas.api.security.AppUser;
+import com.medicitas.api.security.AppUserRepository;
+import com.medicitas.api.security.UserRole;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * DATOS DE DEMOSTRACIÓN. Carga un escenario determinista para presentar el kiosko sin depender de datos reales:
+ * las dos sedes de la clínica, 12 especialidades, médicos y pacientes ficticios, aseguradoras con planes y
+ * copagos inventados, y 14 días de agenda (lunes a sábado, 07:00 a 13:00, cupos de 20 minutos) con cerca del
+ * 30 % de cupos ya ocupados. Los nombres, CMP, RUC y copagos no corresponden a personas ni contratos reales.
+ * También crea los usuarios del personal: {@code admin}, {@code admision} y un {@code dr.&lt;apellido&gt;} por médico
+ * (credenciales en api/README.md).
+ */
+@Component
+public class DemoDataLoader implements ApplicationRunner {
+
+<span class="fc" id="L76">    private static final Logger logger = LoggerFactory.getLogger(DemoDataLoader.class);</span>
+
+<span class="fc" id="L78">    private static final LocalTime FIRST_HOUR = LocalTime.of(7, 0);</span>
+    private static final int SLOTS_PER_DAY = 18;
+    private static final int MINUTES_PER_SLOT = 20;
+    private static final int SCHEDULE_DAYS = 14;
+    private static final int FILLER_PATIENTS = 40;
+
+    static final String DNI_LUCIA = &quot;45871236&quot;;
+    static final String DNI_DIEGO = &quot;70123456&quot;;
+    static final String LUCIA_APPOINTMENT_CODE = &quot;MCA-7K2Q9&quot;;
+
+    /** Usuarios de demostración por perfil; las contraseñas son públicas y solo valen para la demo. */
+    public static final String ADMIN_USERNAME = &quot;admin&quot;;
+    public static final String ADMIN_PASSWORD = &quot;admin123&quot;;
+    public static final String FRONT_DESK_USERNAME = &quot;admision&quot;;
+    public static final String FRONT_DESK_PASSWORD = &quot;admision123&quot;;
+    public static final String DOCTOR_USERNAME_PREFIX = &quot;dr.&quot;;
+    public static final String DOCTOR_PASSWORD = &quot;doctor123&quot;;
+
+<span class="fc" id="L96">    private static final String[][] SPECIALTIES = {</span>
+            {&quot;Cardiología&quot;, &quot;Evaluación y control del corazón, la presión arterial y el ritmo cardiaco.&quot;},
+            {&quot;Dermatología&quot;, &quot;Diagnóstico y tratamiento de enfermedades de la piel, el cabello y las uñas.&quot;},
+            {&quot;Endocrinología&quot;, &quot;Control de diabetes, tiroides y otros trastornos hormonales.&quot;},
+            {&quot;Gastroenterología&quot;, &quot;Atención de molestias digestivas y enfermedades del hígado y el páncreas.&quot;},
+            {&quot;Ginecología y Obstetricia&quot;, &quot;Salud de la mujer, control prenatal y planificación familiar.&quot;},
+            {&quot;Medicina Interna&quot;, &quot;Evaluación integral del adulto y control de enfermedades crónicas.&quot;},
+            {&quot;Neurología&quot;, &quot;Dolores de cabeza, epilepsia y trastornos del sistema nervioso.&quot;},
+            {&quot;Oftalmología&quot;, &quot;Control de la visión y enfermedades de los ojos.&quot;},
+            {&quot;Otorrinolaringología&quot;, &quot;Afecciones de oído, nariz y garganta.&quot;},
+            {&quot;Pediatría&quot;, &quot;Control de crecimiento y atención de niños y adolescentes.&quot;},
+            {&quot;Traumatología y Ortopedia&quot;, &quot;Lesiones de huesos, articulaciones, músculos y columna.&quot;},
+            {&quot;Urología&quot;, &quot;Salud del sistema urinario y del aparato reproductor masculino.&quot;}
+    };
+
+    /** Índices de {@link #SPECIALTIES} que también se atienden en La Molina. */
+<span class="fc" id="L112">    private static final int[] LA_MOLINA_SPECIALTIES = {0, 1, 3, 4, 5, 7, 9, 10};</span>
+
+<span class="fc" id="L114">    private record DemoDoctor(String firstNames, String lastNames, int specialty, boolean sanIsidro) {</span>
+    }
+
+<span class="fc" id="L117">    private static final List&lt;DemoDoctor&gt; DOCTORS = List.of(</span>
+            new DemoDoctor(&quot;Carla&quot;, &quot;Benavides Ortiz&quot;, 0, true),
+            new DemoDoctor(&quot;Andrés&quot;, &quot;Villanueva Castro&quot;, 1, true),
+            new DemoDoctor(&quot;Rosa&quot;, &quot;Huamán Delgado&quot;, 2, true),
+            new DemoDoctor(&quot;Martín&quot;, &quot;Salinas Prado&quot;, 3, true),
+            new DemoDoctor(&quot;Patricia&quot;, &quot;Chávez Olivera&quot;, 4, true),
+            new DemoDoctor(&quot;Jorge&quot;, &quot;Espinoza Vargas&quot;, 5, true),
+            new DemoDoctor(&quot;Lorena&quot;, &quot;Zapata Ríos&quot;, 6, true),
+            new DemoDoctor(&quot;Ricardo&quot;, &quot;Montoya Farfán&quot;, 7, true),
+            new DemoDoctor(&quot;Silvia&quot;, &quot;Cárdenas León&quot;, 8, true),
+            new DemoDoctor(&quot;Gabriela&quot;, &quot;Torres Meza&quot;, 9, true),
+            new DemoDoctor(&quot;Luis Alberto&quot;, &quot;Rojas Paz&quot;, 10, true),
+            new DemoDoctor(&quot;Fernando&quot;, &quot;Gálvez Arana&quot;, 11, true),
+            new DemoDoctor(&quot;Óscar&quot;, &quot;Palomino Reyes&quot;, 0, false),
+            new DemoDoctor(&quot;Mónica&quot;, &quot;Aguilar Soto&quot;, 1, false),
+            new DemoDoctor(&quot;Daniel&quot;, &quot;Quiroz Bernal&quot;, 3, false),
+            new DemoDoctor(&quot;Verónica&quot;, &quot;Lozano Cueva&quot;, 4, false),
+            new DemoDoctor(&quot;Hugo&quot;, &quot;Tapia Mendoza&quot;, 5, false),
+            new DemoDoctor(&quot;Claudia&quot;, &quot;Ramos Ugarte&quot;, 7, false),
+            new DemoDoctor(&quot;Natalia&quot;, &quot;Flores Cordero&quot;, 9, false),
+            new DemoDoctor(&quot;Raúl&quot;, &quot;Medina Arce&quot;, 10, false));
+
+<span class="fc" id="L139">    private static final String[] FIRST_NAMES = {</span>
+            &quot;Ana&quot;, &quot;Bruno&quot;, &quot;Camila&quot;, &quot;Eduardo&quot;, &quot;Elena&quot;, &quot;Fabio&quot;, &quot;Gloria&quot;, &quot;Héctor&quot;, &quot;Irene&quot;, &quot;Julio&quot;,
+            &quot;Karina&quot;, &quot;Leonardo&quot;, &quot;Milagros&quot;, &quot;Nicolás&quot;, &quot;Olga&quot;, &quot;Pablo&quot;, &quot;Renata&quot;, &quot;Samuel&quot;, &quot;Tatiana&quot;, &quot;Víctor&quot;};
+<span class="fc" id="L142">    private static final String[] LAST_NAMES = {</span>
+            &quot;Alvarado&quot;, &quot;Bustamante&quot;, &quot;Cáceres&quot;, &quot;Díaz&quot;, &quot;Escobar&quot;, &quot;Fernández&quot;, &quot;Guerrero&quot;, &quot;Herrera&quot;, &quot;Ibáñez&quot;,
+            &quot;Jiménez&quot;, &quot;Lazo&quot;, &quot;Mendoza&quot;, &quot;Núñez&quot;, &quot;Ochoa&quot;, &quot;Pinto&quot;, &quot;Quispe&quot;, &quot;Rivas&quot;, &quot;Sánchez&quot;, &quot;Távara&quot;, &quot;Valdivia&quot;};
+
+    private final boolean enabled;
+    private final LocationRepository locationRepository;
+    private final SpecialtyRepository specialtyRepository;
+    private final LocationSpecialtyRepository locationSpecialtyRepository;
+    private final DoctorRepository doctorRepository;
+    private final InsurerRepository insurerRepository;
+    private final InsurancePlanRepository insurancePlanRepository;
+    private final PatientRepository patientRepository;
+    private final PatientInsuranceRepository patientInsuranceRepository;
+    private final SlotRepository slotRepository;
+    private final AppointmentRepository appointmentRepository;
+    private final AppointmentHistoryRepository appointmentHistoryRepository;
+    private final NotificationRepository notificationRepository;
+    private final AppUserRepository appUserRepository;
+<span class="fc" id="L160">    @Value(&quot;${clinic.demo.admin-password:admin123}&quot;)</span>
+    private String demoAdminPassword = ADMIN_PASSWORD;
+<span class="fc" id="L162">    @Value(&quot;${clinic.demo.front-desk-password:admision123}&quot;)</span>
+    private String demoFrontDeskPassword = FRONT_DESK_PASSWORD;
+<span class="fc" id="L164">    @Value(&quot;${clinic.demo.doctor-password:doctor123}&quot;)</span>
+    private String demoDoctorPassword = DOCTOR_PASSWORD;
+    private final PasswordEncoder passwordEncoder;
+    private final Clock clock;
+
+    public DemoDataLoader(@Value(&quot;${clinic.demo-data:false}&quot;) boolean enabled,
+                          LocationRepository locationRepository, SpecialtyRepository specialtyRepository,
+                          LocationSpecialtyRepository locationSpecialtyRepository, DoctorRepository doctorRepository,
+                          InsurerRepository insurerRepository, InsurancePlanRepository insurancePlanRepository,
+                          PatientRepository patientRepository, PatientInsuranceRepository patientInsuranceRepository,
+                          SlotRepository slotRepository, AppointmentRepository appointmentRepository,
+                          AppointmentHistoryRepository appointmentHistoryRepository,
+                          NotificationRepository notificationRepository, AppUserRepository appUserRepository,
+<span class="fc" id="L177">                          PasswordEncoder passwordEncoder, Clock clock) {</span>
+<span class="fc" id="L178">        this.enabled = enabled;</span>
+<span class="fc" id="L179">        this.locationRepository = locationRepository;</span>
+<span class="fc" id="L180">        this.specialtyRepository = specialtyRepository;</span>
+<span class="fc" id="L181">        this.locationSpecialtyRepository = locationSpecialtyRepository;</span>
+<span class="fc" id="L182">        this.doctorRepository = doctorRepository;</span>
+<span class="fc" id="L183">        this.insurerRepository = insurerRepository;</span>
+<span class="fc" id="L184">        this.insurancePlanRepository = insurancePlanRepository;</span>
+<span class="fc" id="L185">        this.patientRepository = patientRepository;</span>
+<span class="fc" id="L186">        this.patientInsuranceRepository = patientInsuranceRepository;</span>
+<span class="fc" id="L187">        this.slotRepository = slotRepository;</span>
+<span class="fc" id="L188">        this.appointmentRepository = appointmentRepository;</span>
+<span class="fc" id="L189">        this.appointmentHistoryRepository = appointmentHistoryRepository;</span>
+<span class="fc" id="L190">        this.notificationRepository = notificationRepository;</span>
+<span class="fc" id="L191">        this.appUserRepository = appUserRepository;</span>
+<span class="fc" id="L192">        this.passwordEncoder = passwordEncoder;</span>
+<span class="fc" id="L193">        this.clock = clock;</span>
+<span class="fc" id="L194">    }</span>
+
+    /**
+     * Carga los datos de demostración si la base está vacía. Si la base ya tiene datos pero ningún usuario
+     * (por ejemplo, un volumen de PostgreSQL creado antes de existir {@code app_user}), crea solo los usuarios
+     * del personal para que alguien pueda iniciar sesión; el resto de datos no se toca.
+     *
+     * @param args argumentos de arranque (no se usan)
+     */
+    @Override
+    @Transactional
+    public void run(ApplicationArguments args) {
+<span class="fc bfc" id="L206" title="All 2 branches covered.">        if (!enabled) {</span>
+<span class="fc" id="L207">            return;</span>
+        }
+<span class="fc bfc" id="L209" title="All 2 branches covered.">        if (locationRepository.count() &gt; 0) {</span>
+<span class="fc bfc" id="L210" title="All 2 branches covered.">            if (appUserRepository.count() == 0) {</span>
+<span class="fc" id="L211">                createUsers(doctorRepository.findAll());</span>
+<span class="fc" id="L212">                logger.info(&quot;La base ya contenía datos pero ningún usuario; se crearon los usuarios de demostración.&quot;);</span>
+            } else {
+<span class="fc" id="L214">                logger.info(&quot;La base ya contiene datos; no se cargan datos de demostración.&quot;);</span>
+            }
+<span class="fc" id="L216">            return;</span>
+        }
+<span class="fc" id="L218">        Instant now = Instant.now(clock);</span>
+<span class="fc" id="L219">        LocalDate today = LocalDate.now(clock);</span>
+
+<span class="fc" id="L221">        Location sanIsidro = locationRepository.save(</span>
+                new Location(&quot;SI&quot;, &quot;Sede San Isidro&quot;, &quot;Av. Alfredo Salazar 350&quot;, &quot;San Isidro&quot;, null));
+<span class="fc" id="L223">        Location laMolina = locationRepository.save(</span>
+                new Location(&quot;LM&quot;, &quot;Sede La Molina&quot;, &quot;Av. La Fontana 362&quot;, &quot;La Molina&quot;, null));
+
+<span class="fc" id="L226">        List&lt;Specialty&gt; specialties = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L227" title="All 2 branches covered.">        for (String[] row : SPECIALTIES) {</span>
+<span class="fc" id="L228">            specialties.add(specialtyRepository.save(new Specialty(row[0], row[1], (short) MINUTES_PER_SLOT)));</span>
+        }
+<span class="fc bfc" id="L230" title="All 2 branches covered.">        for (Specialty specialty : specialties) {</span>
+<span class="fc" id="L231">            locationSpecialtyRepository.save(new LocationSpecialty(sanIsidro, specialty));</span>
+<span class="fc" id="L232">        }</span>
+<span class="fc bfc" id="L233" title="All 2 branches covered.">        for (int index : LA_MOLINA_SPECIALTIES) {</span>
+<span class="fc" id="L234">            locationSpecialtyRepository.save(new LocationSpecialty(laMolina, specialties.get(index)));</span>
+        }
+
+<span class="fc" id="L237">        List&lt;Doctor&gt; doctors = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L238" title="All 2 branches covered.">        for (int i = 0; i &lt; DOCTORS.size(); i++) {</span>
+<span class="fc" id="L239">            DemoDoctor demo = DOCTORS.get(i);</span>
+<span class="fc" id="L240">            doctors.add(doctorRepository.save(new Doctor(String.format(&quot;%06d&quot;, 21400 + i * 1379),</span>
+<span class="fc" id="L241">                    String.format(&quot;%05d&quot;, 10200 + i * 317), demo.firstNames(), demo.lastNames(),</span>
+<span class="fc" id="L242">                    specialties.get(demo.specialty()))));</span>
+        }
+<span class="fc" id="L244">        AppUser frontDesk = createUsers(doctors);</span>
+
+        // Aseguradoras con convenio mencionadas en la especificación; RUC, planes y copagos son ficticios.
+<span class="fc" id="L247">        InsurancePlan redMedica = createInsurer(&quot;Rímac Seguros&quot;, &quot;20999999001&quot;,</span>
+<span class="fc" id="L248">                &quot;Red Preferente&quot;, &quot;45.00&quot;, &quot;Red Médica&quot;, &quot;60.00&quot;).get(1);</span>
+<span class="fc" id="L249">        createInsurer(&quot;Pacífico Seguros&quot;, &quot;20999999002&quot;, &quot;Plan Esencial&quot;, &quot;55.00&quot;, &quot;Plan Integral&quot;, &quot;35.00&quot;);</span>
+<span class="fc" id="L250">        createInsurer(&quot;La Positiva&quot;, &quot;20999999003&quot;, &quot;Plan Esencial&quot;, &quot;50.00&quot;, &quot;Plan Integral&quot;, &quot;30.00&quot;);</span>
+<span class="fc" id="L251">        createInsurer(&quot;Mapfre&quot;, &quot;20999999004&quot;, &quot;Plan Esencial&quot;, &quot;50.00&quot;, &quot;Plan Integral&quot;, &quot;40.00&quot;);</span>
+
+<span class="fc" id="L253">        Patient lucia = patientRepository.save(new Patient(DocumentType.DNI, DNI_LUCIA, &quot;Lucía&quot;, &quot;Paredes Quispe&quot;,</span>
+<span class="fc" id="L254">                LocalDate.of(1991, 4, 18), &quot;F&quot;, &quot;987654321&quot;, &quot;lucia.paredes@correo.pe&quot;, true, now));</span>
+<span class="fc" id="L255">        patientRepository.save(new Patient(DocumentType.DNI, DNI_DIEGO, &quot;Diego&quot;, &quot;Salazar Rojas&quot;,</span>
+<span class="fc" id="L256">                LocalDate.of(1988, 11, 2), &quot;M&quot;, &quot;956112233&quot;, &quot;diego.salazar@correo.pe&quot;, true, now));</span>
+<span class="fc" id="L257">        PatientInsurance luciaInsurance = patientInsuranceRepository.save(new PatientInsurance(lucia, redMedica,</span>
+<span class="fc" id="L258">                &quot;RM-00458712&quot;, CoverageStatus.ACTIVE, today.plusYears(1)));</span>
+<span class="fc" id="L259">        List&lt;Patient&gt; fillers = createFillerPatients(now);</span>
+
+<span class="fc" id="L261">        List&lt;LocalDate&gt; days = today.datesUntil(today.plusDays(SCHEDULE_DAYS))</span>
+<span class="fc bfc" id="L262" title="All 2 branches covered.">                .filter(date -&gt; date.getDayOfWeek() != DayOfWeek.SUNDAY)</span>
+<span class="fc" id="L263">                .toList();</span>
+<span class="fc" id="L264">        LocalDate luciaAppointmentDay = days.stream()</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">                .filter(date -&gt; !date.isBefore(today.plusDays(2))).findFirst().orElseThrow();</span>
+<span class="fc" id="L266">        int luciaSlotIndex = 6; // 09:00</span>
+
+<span class="fc" id="L268">        List&lt;Slot&gt; slots = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L269">        List&lt;Integer&gt; patientByTakenSlot = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L270">        Slot luciaSlot = null;</span>
+<span class="fc bfc" id="L271" title="All 2 branches covered.">        for (int m = 0; m &lt; doctors.size(); m++) {</span>
+<span class="fc bfc" id="L272" title="All 2 branches covered.">            Location location = DOCTORS.get(m).sanIsidro() ? sanIsidro : laMolina;</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">            String room = &quot;Consultorio &quot; + (DOCTORS.get(m).sanIsidro() ? 201 + m : 101 + m);</span>
+<span class="fc bfc" id="L274" title="All 2 branches covered.">            for (int d = 0; d &lt; days.size(); d++) {</span>
+<span class="fc bfc" id="L275" title="All 2 branches covered.">                for (int s = 0; s &lt; SLOTS_PER_DAY; s++) {</span>
+<span class="fc" id="L276">                    LocalTime start = FIRST_HOUR.plusMinutes((long) s * MINUTES_PER_SLOT);</span>
+<span class="fc" id="L277">                    Slot slot = new Slot(doctors.get(m), location, days.get(d), start,</span>
+<span class="fc" id="L278">                            start.plusMinutes(MINUTES_PER_SLOT), room);</span>
+<span class="fc bfc" id="L279" title="All 6 branches covered.">                    boolean isLuciaAppointment = m == 0 &amp;&amp; days.get(d).equals(luciaAppointmentDay) &amp;&amp; s == luciaSlotIndex;</span>
+<span class="fc bfc" id="L280" title="All 2 branches covered.">                    if (isLuciaAppointment) {</span>
+<span class="fc" id="L281">                        slot.setStatus(SlotStatus.BOOKED);</span>
+<span class="fc" id="L282">                        luciaSlot = slot;</span>
+<span class="fc" id="L283">                        patientByTakenSlot.add(null);</span>
+<span class="fc bfc" id="L284" title="All 2 branches covered.">                    } else if ((m * 31 + d * 17 + s * 7) % 10 &lt; 3) {</span>
+<span class="fc" id="L285">                        slot.setStatus(SlotStatus.BOOKED);</span>
+                        // (7m + s) mod 40 asigna pacientes distintos a cupos con la misma hora: nunca hay cruces.
+<span class="fc" id="L287">                        patientByTakenSlot.add((m * 7 + s) % FILLER_PATIENTS);</span>
+                    } else {
+<span class="fc" id="L289">                        patientByTakenSlot.add(-1);</span>
+                    }
+<span class="fc" id="L291">                    slots.add(slot);</span>
+                }
+            }
+        }
+<span class="fc" id="L295">        slotRepository.saveAll(slots);</span>
+
+<span class="fc" id="L297">        Random generator = new Random(20260913L);</span>
+<span class="fc" id="L298">        Set&lt;String&gt; usedCodes = new HashSet&lt;&gt;(Set.of(LUCIA_APPOINTMENT_CODE));</span>
+<span class="fc" id="L299">        List&lt;Appointment&gt; appointments = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L300">        List&lt;AppointmentHistory&gt; history = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L301" title="All 2 branches covered.">        for (int i = 0; i &lt; slots.size(); i++) {</span>
+<span class="fc" id="L302">            Integer patientIndex = patientByTakenSlot.get(i);</span>
+<span class="fc bfc" id="L303" title="All 4 branches covered.">            if (patientIndex == null || patientIndex &lt; 0) {</span>
+<span class="fc" id="L304">                continue;</span>
+            }
+            String code;
+            do {
+<span class="fc" id="L308">                code = AppointmentCodeGenerator.compose(generator);</span>
+<span class="pc bpc" id="L309" title="1 of 2 branches missed.">            } while (!usedCodes.add(code));</span>
+<span class="fc" id="L310">            Appointment appointment = new Appointment(code, fillers.get(patientIndex), slots.get(i), null,</span>
+                    &quot;Consulta programada en ventanilla&quot;, BookingChannel.FRONT_DESK,
+<span class="fc" id="L312">                    UUID.nameUUIDFromBytes((&quot;demo-slot-&quot; + i).getBytes(StandardCharsets.UTF_8)), now);</span>
+<span class="fc" id="L313">            appointments.add(appointment);</span>
+<span class="fc" id="L314">            history.add(AppointmentHistory.record(appointment, AppointmentEvent.BOOKING, null,</span>
+<span class="fc" id="L315">                    AppointmentStatus.BOOKED, null, slots.get(i), frontDesk, null, now));</span>
+        }
+
+<span class="fc" id="L318">        Appointment luciaAppointment = new Appointment(LUCIA_APPOINTMENT_CODE, lucia, luciaSlot, luciaInsurance,</span>
+                &quot;Control de presión arterial&quot;, BookingChannel.KIOSK,
+<span class="fc" id="L320">                UUID.nameUUIDFromBytes(&quot;demo-appointment-lucia&quot;.getBytes(StandardCharsets.UTF_8)), now);</span>
+<span class="fc" id="L321">        appointments.add(luciaAppointment);</span>
+<span class="fc" id="L322">        history.add(AppointmentHistory.record(luciaAppointment, AppointmentEvent.BOOKING, null,</span>
+                AppointmentStatus.BOOKED, null, luciaSlot, null, null, now));
+<span class="fc" id="L324">        appointmentRepository.saveAll(appointments);</span>
+<span class="fc" id="L325">        appointmentHistoryRepository.saveAll(history);</span>
+
+<span class="fc" id="L327">        Notification confirmation = Notification.create(luciaAppointment, NotificationType.CONFIRMATION,</span>
+<span class="fc" id="L328">                NotificationChannel.EMAIL, lucia.getEmail(), now);</span>
+<span class="fc" id="L329">        confirmation.markSent(now, &quot;SIM-DEMO0001&quot;);</span>
+<span class="fc" id="L330">        Notification reminder = Notification.create(luciaAppointment, NotificationType.REMINDER,</span>
+<span class="fc" id="L331">                NotificationChannel.SMS, lucia.getPhone(),</span>
+<span class="fc" id="L332">                luciaSlot.startAt(clock.getZone()).minus(Duration.ofHours(24)));</span>
+<span class="fc" id="L333">        notificationRepository.saveAll(List.of(confirmation, reminder));</span>
+
+        // Issue #46: citas pasadas ya cerradas para que los reportes de demostración tengan cifras
+<span class="fc" id="L336">        createPastAppointmentsForReports(doctors, fillers, sanIsidro, laMolina, frontDesk, today, generator, usedCodes);</span>
+
+<span class="fc" id="L338">        logger.info(&quot;Datos de demostración cargados: {} especialidades, {} médicos, {} cupos, {} citas.&quot;,</span>
+<span class="fc" id="L339">                specialties.size(), doctors.size(), slots.size(), appointments.size());</span>
+<span class="fc" id="L340">    }</span>
+
+    /**
+     * Crea los usuarios del personal: un administrador, uno de admisión y un médico por cada doctor,
+     * con usuario {@code dr.&lt;primer apellido sin tildes&gt;}.
+     *
+     * @param doctors médicos de demostración ya guardados
+     * @return el usuario de admisión, responsable de las citas de la central de citas
+     */
+    private AppUser createUsers(List&lt;Doctor&gt; doctors) {
+<span class="fc" id="L350">        List&lt;AppUser&gt; users = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L351">        users.add(new AppUser(ADMIN_USERNAME, passwordEncoder.encode(demoAdminPassword), UserRole.ADMIN, null));</span>
+<span class="fc" id="L352">        AppUser frontDesk = new AppUser(FRONT_DESK_USERNAME, passwordEncoder.encode(demoFrontDeskPassword),</span>
+                UserRole.FRONT_DESK, null);
+<span class="fc" id="L354">        users.add(frontDesk);</span>
+<span class="fc" id="L355">        String doctorHash = passwordEncoder.encode(demoDoctorPassword);</span>
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        for (Doctor doctor : doctors) {</span>
+<span class="fc" id="L357">            users.add(new AppUser(doctorUsername(doctor), doctorHash, UserRole.DOCTOR, doctor));</span>
+<span class="fc" id="L358">        }</span>
+<span class="fc" id="L359">        appUserRepository.saveAll(users);</span>
+<span class="fc" id="L360">        return frontDesk;</span>
+    }
+
+    /**
+     * Nombre de usuario de un médico: {@code dr.} más su primer apellido en minúsculas y sin tildes.
+     *
+     * @param doctor médico
+     * @return el nombre de usuario, por ejemplo {@code dr.benavides}
+     */
+    public static String doctorUsername(Doctor doctor) {
+<span class="fc" id="L370">        String firstLastName = doctor.getLastNames().trim().split(&quot;\\s+&quot;)[0];</span>
+<span class="fc" id="L371">        String plain = Normalizer.normalize(firstLastName, Normalizer.Form.NFD).replaceAll(&quot;\\p{M}&quot;, &quot;&quot;);</span>
+<span class="fc" id="L372">        return DOCTOR_USERNAME_PREFIX + plain.toLowerCase(Locale.ROOT);</span>
+    }
+
+    private List&lt;InsurancePlan&gt; createInsurer(String name, String ruc, String plan1, String copay1,
+                                              String plan2, String copay2) {
+<span class="fc" id="L377">        Insurer insurer = insurerRepository.save(new Insurer(name, ruc, &quot;SEGURO_PRIVADO&quot;));</span>
+<span class="fc" id="L378">        return insurancePlanRepository.saveAll(List.of(</span>
+                new InsurancePlan(insurer, plan1, new BigDecimal(copay1)),
+                new InsurancePlan(insurer, plan2, new BigDecimal(copay2))));
+    }
+
+    // Issue #46: agenda pasada con resultado para los reportes
+
+    /** Posiciones en {@link #DOCTORS} con agenda pasada: cuatro médicos de San Isidro y dos de La Molina. */
+<span class="fc" id="L386">    private static final int[] PAST_AGENDA_DOCTORS = {0, 1, 2, 3, 12, 13};</span>
+    private static final int PAST_AGENDA_DAYS = 14;
+<span class="fc" id="L388">    private static final LocalTime PAST_FIRST_HOUR = LocalTime.of(8, 0);</span>
+    private static final int PAST_SLOTS_PER_DAY = 6;
+    /** Citas por médico que quedan reservadas (sin asistencia registrada) en el último día pasado. */
+    private static final int PAST_PENDING_PER_DOCTOR = 2;
+
+    /**
+     * Crea, para seis médicos y los 14 días anteriores a hoy (sin domingos), seis cupos diarios de 08:00 a 10:00
+     * con citas ya cerradas en un patrón determinista: la mitad atendidas, una quinta parte no asistidas, una
+     * décima parte anuladas y el resto cupos que quedaron libres. En el último de esos días, las dos primeras
+     * citas de cada médico siguen reservadas, sin asistencia registrada, para demostrar el registro tardío.
+     * Así los reportes de citas, inasistencia y ocupación muestran cifras distintas de cero en la demo.
+     * Las citas del futuro no se tocan.
+     *
+     * @param doctors   médicos de demostración ya guardados
+     * @param fillers   pacientes de relleno
+     * @param sanIsidro sede San Isidro
+     * @param laMolina  sede La Molina
+     * @param frontDesk usuario de admisión que figura como responsable de las reservas
+     * @param today     fecha de hoy en la zona de la clínica
+     * @param generator generador de códigos de cita
+     * @param usedCodes códigos ya asignados, para no repetirlos
+     */
+    private void createPastAppointmentsForReports(List&lt;Doctor&gt; doctors, List&lt;Patient&gt; fillers, Location sanIsidro,
+                                                  Location laMolina, AppUser frontDesk, LocalDate today,
+                                                  Random generator, Set&lt;String&gt; usedCodes) {
+<span class="fc" id="L413">        List&lt;LocalDate&gt; pastDays = today.minusDays(PAST_AGENDA_DAYS).datesUntil(today)</span>
+<span class="fc bfc" id="L414" title="All 2 branches covered.">                .filter(date -&gt; date.getDayOfWeek() != DayOfWeek.SUNDAY)</span>
+<span class="fc" id="L415">                .toList();</span>
+<span class="fc" id="L416">        List&lt;Slot&gt; slots = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L417">        List&lt;Appointment&gt; appointments = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L418">        List&lt;AppointmentHistory&gt; history = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L419">        int sequence = 0;</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">        for (int ordinal = 0; ordinal &lt; PAST_AGENDA_DOCTORS.length; ordinal++) {</span>
+<span class="fc" id="L421">            int m = PAST_AGENDA_DOCTORS[ordinal];</span>
+<span class="fc" id="L422">            Doctor doctor = doctors.get(m);</span>
+<span class="fc" id="L423">            AppUser doctorUser = appUserRepository.findByUsernameIgnoreCase(doctorUsername(doctor)).orElse(null);</span>
+<span class="fc bfc" id="L424" title="All 2 branches covered.">            Location location = DOCTORS.get(m).sanIsidro() ? sanIsidro : laMolina;</span>
+<span class="fc bfc" id="L425" title="All 2 branches covered.">            String room = &quot;Consultorio &quot; + (DOCTORS.get(m).sanIsidro() ? 201 + m : 101 + m);</span>
+<span class="fc" id="L426">            int pendingOnLastDay = 0;</span>
+<span class="fc bfc" id="L427" title="All 2 branches covered.">            for (int d = 0; d &lt; pastDays.size(); d++) {</span>
+<span class="fc bfc" id="L428" title="All 2 branches covered.">                for (int s = 0; s &lt; PAST_SLOTS_PER_DAY; s++) {</span>
+<span class="fc" id="L429">                    LocalTime start = PAST_FIRST_HOUR.plusMinutes((long) s * MINUTES_PER_SLOT);</span>
+<span class="fc" id="L430">                    Slot slot = new Slot(doctor, location, pastDays.get(d), start, start.plusMinutes(MINUTES_PER_SLOT), room);</span>
+<span class="fc" id="L431">                    slots.add(slot);</span>
+<span class="fc" id="L432">                    int pattern = (m * 5 + d * 3 + s * 7) % 10;</span>
+<span class="fc bfc" id="L433" title="All 2 branches covered.">                    AppointmentStatus outcome = pattern &lt; 5 ? AppointmentStatus.ATTENDED</span>
+<span class="fc bfc" id="L434" title="All 2 branches covered.">                            : pattern &lt; 7 ? AppointmentStatus.NO_SHOW</span>
+<span class="fc bfc" id="L435" title="All 2 branches covered.">                            : pattern == 7 ? AppointmentStatus.CANCELLED : null;</span>
+<span class="fc bfc" id="L436" title="All 2 branches covered.">                    if (outcome == null) {</span>
+<span class="fc" id="L437">                        continue;</span>
+                    }
+<span class="fc bfc" id="L439" title="All 2 branches covered.">                    if (outcome != AppointmentStatus.CANCELLED) {</span>
+<span class="fc" id="L440">                        slot.setStatus(SlotStatus.BOOKED);</span>
+                    }
+                    // En el último día pasado, las primeras citas de cada médico quedan sin cerrar para poder
+                    // mostrar el registro tardío de asistencia.
+<span class="fc bfc" id="L444" title="All 6 branches covered.">                    boolean pending = d == pastDays.size() - 1 &amp;&amp; outcome != AppointmentStatus.CANCELLED</span>
+                            &amp;&amp; pendingOnLastDay &lt; PAST_PENDING_PER_DOCTOR;
+<span class="fc bfc" id="L446" title="All 2 branches covered.">                    if (pending) {</span>
+<span class="fc" id="L447">                        pendingOnLastDay++;</span>
+                    }
+<span class="fc" id="L449">                    Instant bookedAt = pastDays.get(d).minusDays(3).atTime(10, 0).atZone(clock.getZone()).toInstant();</span>
+<span class="fc bfc" id="L450" title="All 2 branches covered.">                    Instant closedAt = outcome == AppointmentStatus.CANCELLED</span>
+<span class="fc" id="L451">                            ? slot.startAt(clock.getZone()).minus(Duration.ofHours(26))</span>
+<span class="fc" id="L452">                            : slot.startAt(clock.getZone()).plus(Duration.ofMinutes(25));</span>
+                    String code;
+                    do {
+<span class="fc" id="L455">                        code = AppointmentCodeGenerator.compose(generator);</span>
+<span class="pc bpc" id="L456" title="1 of 2 branches missed.">                    } while (!usedCodes.add(code));</span>
+                    // Un paciente distinto por médico en cada horario: nunca dos citas del mismo paciente a la misma hora.
+<span class="fc" id="L458">                    Patient patient = fillers.get((ordinal + PAST_AGENDA_DOCTORS.length * (d * PAST_SLOTS_PER_DAY + s))</span>
+                            % FILLER_PATIENTS);
+<span class="fc" id="L460">                    Appointment appointment = new Appointment(code, patient, slot, null,</span>
+                            &quot;Consulta programada en ventanilla&quot;, BookingChannel.FRONT_DESK,
+<span class="fc" id="L462">                            UUID.nameUUIDFromBytes((&quot;demo-past-slot-&quot; + sequence++).getBytes(StandardCharsets.UTF_8)),</span>
+                            bookedAt);
+<span class="fc" id="L464">                    history.add(AppointmentHistory.record(appointment, AppointmentEvent.BOOKING, null,</span>
+                            AppointmentStatus.BOOKED, null, slot, frontDesk, null, bookedAt));
+<span class="fc bfc" id="L466" title="All 2 branches covered.">                    if (pending) {</span>
+<span class="fc" id="L467">                        appointments.add(appointment);</span>
+<span class="fc" id="L468">                        continue;</span>
+                    }
+<span class="fc bfc" id="L470" title="All 2 branches covered.">                    if (outcome == AppointmentStatus.CANCELLED) {</span>
+<span class="fc" id="L471">                        appointment.cancel(closedAt);</span>
+<span class="fc" id="L472">                        history.add(AppointmentHistory.record(appointment, AppointmentEvent.CANCELLATION,</span>
+                                AppointmentStatus.BOOKED, AppointmentStatus.CANCELLED, slot, null, frontDesk,
+                                &quot;El paciente avisó que no podrá asistir&quot;, closedAt));
+                    } else {
+<span class="fc" id="L476">                        appointment.registerOutcome(outcome, closedAt);</span>
+<span class="fc" id="L477">                        history.add(AppointmentHistory.record(appointment, AppointmentEvent.ATTENDANCE,</span>
+                                AppointmentStatus.BOOKED, outcome, slot, slot, doctorUser, null, closedAt));
+                    }
+<span class="fc" id="L480">                    appointments.add(appointment);</span>
+                }
+            }
+        }
+<span class="fc" id="L484">        slotRepository.saveAll(slots);</span>
+<span class="fc" id="L485">        appointmentRepository.saveAll(appointments);</span>
+<span class="fc" id="L486">        appointmentHistoryRepository.saveAll(history);</span>
+<span class="fc" id="L487">        logger.info(&quot;Agenda pasada de demostración: {} cupos y {} citas cerradas de {} médicos en los últimos {} días.&quot;,</span>
+<span class="fc" id="L488">                slots.size(), appointments.size(), PAST_AGENDA_DOCTORS.length, PAST_AGENDA_DAYS);</span>
+<span class="fc" id="L489">    }</span>
+
+    private List&lt;Patient&gt; createFillerPatients(Instant now) {
+<span class="fc" id="L492">        List&lt;Patient&gt; patients = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L493" title="All 2 branches covered.">        for (int i = 0; i &lt; FILLER_PATIENTS; i++) {</span>
+<span class="fc" id="L494">            String dni = String.format(&quot;%08d&quot;, 60_000_000 + i * 7919);</span>
+<span class="fc" id="L495">            String lastNames = LAST_NAMES[i % LAST_NAMES.length] + &quot; &quot; + LAST_NAMES[(i * 7 + 3) % LAST_NAMES.length];</span>
+<span class="fc" id="L496">            patients.add(new Patient(DocumentType.DNI, dni, FIRST_NAMES[i % FIRST_NAMES.length], lastNames,</span>
+<span class="fc bfc" id="L497" title="All 2 branches covered.">                    LocalDate.of(1960, 1, 1).plusDays(i * 211L), i % 2 == 0 ? &quot;F&quot; : &quot;M&quot;,</span>
+<span class="fc" id="L498">                    String.format(&quot;9%08d&quot;, 10_000_000 + i * 7919), &quot;paciente&quot; + i + &quot;@demo.medicitas.pe&quot;, true, now));</span>
+        }
+<span class="fc" id="L500">        return patientRepository.saveAll(patients);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

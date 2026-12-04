@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UserRole.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.security</a> &gt; <span class="el_source">UserRole.java</span></div><h1>UserRole.java</h1><pre class="source lang-java linenums">package com.medicitas.api.security;
+
+/**
+ * Perfiles del personal de la clínica que acceden a la API con usuario y contraseña.
+ * El paciente del kiosko no tiene usuario: sus endpoints son públicos.
+ */
+<span class="fc" id="L7">public enum UserRole {</span>
+
+    /** Administrador del sistema: gestiona usuarios, catálogos y consulta la auditoría. */
+<span class="fc" id="L10">    ADMIN(&quot;Administrador&quot;),</span>
+
+    /** Personal de admisión: atiende la central de citas y la recepción. */
+<span class="fc" id="L13">    FRONT_DESK(&quot;Admisión&quot;),</span>
+
+    /** Médico: consulta su agenda y registra la atención de sus citas. */
+<span class="fc" id="L16">    DOCTOR(&quot;Médico&quot;);</span>
+
+    private static final String AUTHORITY_PREFIX = &quot;ROLE_&quot;;
+
+    private final String label;
+
+<span class="fc" id="L22">    UserRole(String label) {</span>
+<span class="fc" id="L23">        this.label = label;</span>
+<span class="fc" id="L24">    }</span>
+
+    /**
+     * Nombre del perfil en español para mostrar al usuario, por ejemplo en el registro de auditoría.
+     *
+     * @return la etiqueta legible del perfil
+     */
+    public String label() {
+<span class="fc" id="L32">        return label;</span>
+    }
+
+    /**
+     * Nombre de la autoridad de Spring Security asociada al perfil, por ejemplo {@code ROLE_ADMIN}.
+     *
+     * @return la autoridad con el prefijo {@code ROLE_}
+     */
+    public String authority() {
+<span class="fc" id="L41">        return AUTHORITY_PREFIX + name();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

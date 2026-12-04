@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UserSummary.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.security</a> &gt; <span class="el_source">UserSummary.java</span></div><h1>UserSummary.java</h1><pre class="source lang-java linenums">package com.medicitas.api.security;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.medicitas.api.common.Formats;
+
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+
+/**
+ * Fila del listado de usuarios del panel de administración.
+ *
+ * @param id         identificador en {@code app_user}
+ * @param username   nombre de usuario
+ * @param role       perfil
+ * @param fullName   nombre para mostrar
+ * @param doctorId   id del médico vinculado o {@code null}
+ * @param active     si puede iniciar sesión
+ * @param lastAccess último inicio de sesión o {@code null} si nunca ingresó
+ */
+<span class="fc" id="L20">public record UserSummary(</span>
+        Long id,
+        String username,
+        UserRole role,
+        String fullName,
+        Long doctorId,
+        boolean active,
+        @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = Formats.DATE_TIME) OffsetDateTime lastAccess) {
+
+    /**
+     * Construye la fila a partir de la entidad.
+     *
+     * @param user usuario
+     * @param zone zona horaria de la clínica para presentar el último acceso
+     * @return la fila del listado
+     */
+    public static UserSummary from(AppUser user, ZoneId zone) {
+<span class="fc bfc" id="L37" title="All 2 branches covered.">        OffsetDateTime lastAccess = user.getLastAccess() == null</span>
+<span class="fc" id="L38">                ? null</span>
+<span class="fc" id="L39">                : user.getLastAccess().atZone(zone).toOffsetDateTime();</span>
+<span class="fc" id="L40">        return new UserSummary(user.getId(), user.getUsername(), user.getRole(), user.getDisplayName(),</span>
+<span class="fc" id="L41">                user.getDoctorId(), user.isActive(), lastAccess);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

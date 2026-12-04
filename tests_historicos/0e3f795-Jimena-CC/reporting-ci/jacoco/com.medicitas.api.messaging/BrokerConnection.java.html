@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BrokerConnection.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">reporting-service</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.messaging</a> &gt; <span class="el_source">BrokerConnection.java</span></div><h1>BrokerConnection.java</h1><pre class="source lang-java linenums">package com.medicitas.api.messaging;
+
+import com.rabbitmq.client.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import jakarta.annotation.PreDestroy;
+import java.util.Map;
+
+@Component
+public class BrokerConnection {
+    static final String EXCHANGE = &quot;medicitas.events&quot;;
+    static final String QUEUE = &quot;medicitas.reporting.appointments.queue&quot;;
+<span class="nc" id="L13">    private final ConnectionFactory factory = new ConnectionFactory();</span>
+    private Connection connection;
+    public BrokerConnection(@Value(&quot;${broker.host:rabbitmq}&quot;) String host,
+                            @Value(&quot;${broker.username}&quot;) String username,
+<span class="nc" id="L17">                            @Value(&quot;${broker.password}&quot;) String password) {</span>
+<span class="nc" id="L18">        factory.setHost(host); factory.setUsername(username); factory.setPassword(password);</span>
+<span class="nc" id="L19">        factory.setConnectionTimeout(3000); factory.setRequestedHeartbeat(15);</span>
+<span class="nc" id="L20">        factory.setAutomaticRecoveryEnabled(false);</span>
+<span class="nc" id="L21">    }</span>
+    synchronized Channel channel() throws Exception {
+<span class="nc bnc" id="L23" title="All 4 branches missed.">        if (connection == null || !connection.isOpen()) connection = factory.newConnection();</span>
+<span class="nc" id="L24">        Channel ch = connection.createChannel();</span>
+        try {
+<span class="nc" id="L26">            ch.exchangeDeclare(EXCHANGE, &quot;topic&quot;, true);</span>
+<span class="nc" id="L27">            ch.exchangeDeclare(&quot;medicitas.dead&quot;, &quot;direct&quot;, true);</span>
+<span class="nc" id="L28">            ch.queueDeclare(&quot;medicitas.reporting.appointments.dlq&quot;, true, false, false, Map.of());</span>
+<span class="nc" id="L29">            ch.queueBind(&quot;medicitas.reporting.appointments.dlq&quot;, &quot;medicitas.dead&quot;, &quot;reporting.appointment.dead&quot;);</span>
+<span class="nc" id="L30">            ch.queueDeclare(&quot;medicitas.reporting.appointments.queue&quot;, true, false, false, Map.of(&quot;x-queue-type&quot;, &quot;quorum&quot;, &quot;x-delivery-limit&quot;, 5,</span>
+                &quot;x-dead-letter-exchange&quot;, &quot;medicitas.dead&quot;, &quot;x-dead-letter-routing-key&quot;, &quot;reporting.appointment.dead&quot;));
+<span class="nc" id="L32">            ch.queueBind(&quot;medicitas.reporting.appointments.queue&quot;, EXCHANGE, &quot;appointment.*.v1&quot;);</span>
+<span class="nc" id="L33">            return ch;</span>
+<span class="nc" id="L34">        } catch (Exception e) { ch.abort(); throw e; }</span>
+    }
+<span class="nc bnc" id="L36" title="All 4 branches missed.">    @PreDestroy public synchronized void close() throws Exception { if (connection != null &amp;&amp; connection.isOpen()) connection.close(); }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

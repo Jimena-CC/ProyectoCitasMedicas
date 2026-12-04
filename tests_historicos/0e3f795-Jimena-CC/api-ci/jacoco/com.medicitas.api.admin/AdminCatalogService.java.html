@@ -1,0 +1,280 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdminCatalogService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.admin</a> &gt; <span class="el_source">AdminCatalogService.java</span></div><h1>AdminCatalogService.java</h1><pre class="source lang-java linenums">package com.medicitas.api.admin;
+
+import com.medicitas.api.admin.AdminCatalogDtos.DoctorDetail;
+import com.medicitas.api.admin.AdminCatalogDtos.DoctorRequest;
+import com.medicitas.api.admin.AdminCatalogDtos.LocationDetail;
+import com.medicitas.api.admin.AdminCatalogDtos.LocationRef;
+import com.medicitas.api.admin.AdminCatalogDtos.SpecialtyDetail;
+import com.medicitas.api.admin.AdminCatalogDtos.SpecialtyRef;
+import com.medicitas.api.admin.AdminCatalogDtos.SpecialtyRequest;
+import com.medicitas.api.audit.AuditAction;
+import com.medicitas.api.audit.AuditService;
+import com.medicitas.api.catalog.Doctor;
+import com.medicitas.api.catalog.DoctorRepository;
+import com.medicitas.api.catalog.Location;
+import com.medicitas.api.catalog.LocationRepository;
+import com.medicitas.api.catalog.LocationSpecialty;
+import com.medicitas.api.catalog.LocationSpecialtyRepository;
+import com.medicitas.api.catalog.Specialty;
+import com.medicitas.api.catalog.SpecialtyRepository;
+import com.medicitas.api.common.BusinessException;
+import com.medicitas.api.common.ErrorCodes;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Administración del catálogo (CU-021, CU-022): sedes en lectura, y alta y edición de especialidades y médicos.
+ * Lo que aquí se desactiva deja de verse en el kiosko: {@code CatalogService} solo lista especialidades activas
+ * (y relaciones sede-especialidad activas) y {@code AvailabilityService} solo muestra cupos de médicos activos
+ * de especialidades que la sede sigue atendiendo.
+ */
+@Service
+public class AdminCatalogService {
+
+<span class="fc" id="L45">    private static final Logger logger = LoggerFactory.getLogger(AdminCatalogService.class);</span>
+
+    private final LocationRepository locationRepository;
+    private final SpecialtyRepository specialtyRepository;
+    private final LocationSpecialtyRepository locationSpecialtyRepository;
+    private final DoctorRepository doctorRepository;
+    private final AuditService auditService;
+
+    public AdminCatalogService(LocationRepository locationRepository, SpecialtyRepository specialtyRepository,
+                               LocationSpecialtyRepository locationSpecialtyRepository,
+<span class="fc" id="L55">                               DoctorRepository doctorRepository, AuditService auditService) {</span>
+<span class="fc" id="L56">        this.locationRepository = locationRepository;</span>
+<span class="fc" id="L57">        this.specialtyRepository = specialtyRepository;</span>
+<span class="fc" id="L58">        this.locationSpecialtyRepository = locationSpecialtyRepository;</span>
+<span class="fc" id="L59">        this.doctorRepository = doctorRepository;</span>
+<span class="fc" id="L60">        this.auditService = auditService;</span>
+<span class="fc" id="L61">    }</span>
+
+    /**
+     * Lista todas las sedes, activas e inactivas, ordenadas por id.
+     *
+     * @return las sedes para los formularios del administrador
+     */
+    @Transactional(readOnly = true)
+    public List&lt;LocationDetail&gt; listLocations() {
+<span class="fc" id="L70">        return locationRepository.findAll(Sort.by(&quot;id&quot;)).stream()</span>
+<span class="fc" id="L71">                .map(location -&gt; new LocationDetail(location.getId(), location.getCode(), location.getName(),</span>
+<span class="fc" id="L72">                        location.getAddress(), location.getDistrict(), location.getPhone(), location.isActive()))</span>
+<span class="fc" id="L73">                .toList();</span>
+    }
+
+    /**
+     * Lista todas las especialidades, activas e inactivas, con las sedes que las atienden.
+     *
+     * @return las especialidades ordenadas por nombre
+     */
+    @Transactional(readOnly = true)
+    public List&lt;SpecialtyDetail&gt; listSpecialties() {
+<span class="fc" id="L83">        Map&lt;Long, List&lt;LocationRef&gt;&gt; locationsBySpecialty = locationSpecialtyRepository</span>
+<span class="fc" id="L84">                .findAllWithLocationAndSpecialty().stream()</span>
+<span class="fc" id="L85">                .filter(LocationSpecialty::isActive)</span>
+<span class="fc" id="L86">                .collect(Collectors.groupingBy(relation -&gt; relation.getSpecialty().getId(),</span>
+<span class="fc" id="L87">                        Collectors.mapping(relation -&gt; toRef(relation.getLocation()), Collectors.toList())));</span>
+<span class="fc" id="L88">        return specialtyRepository.findAllByOrderByNameAsc().stream()</span>
+<span class="fc" id="L89">                .map(specialty -&gt; toDetail(specialty, locationsBySpecialty.getOrDefault(specialty.getId(), List.of())))</span>
+<span class="fc" id="L90">                .toList();</span>
+    }
+
+    /**
+     * Crea una especialidad activa y la asocia a las sedes indicadas.
+     *
+     * @param request datos de la especialidad
+     * @return la especialidad creada
+     * @throws BusinessException {@code 409 SPECIALTY_NAME_TAKEN} si el nombre ya existe,
+     *                           {@code 404 RESOURCE_NOT_FOUND} si alguna sede no existe
+     */
+    @Transactional
+    public SpecialtyDetail createSpecialty(SpecialtyRequest request) {
+<span class="fc" id="L103">        String name = request.name().trim();</span>
+<span class="fc bfc" id="L104" title="All 2 branches covered.">        if (specialtyRepository.existsByNameIgnoreCase(name)) {</span>
+<span class="fc" id="L105">            throw specialtyNameTaken();</span>
+        }
+<span class="fc" id="L107">        List&lt;Location&gt; locations = findLocations(request.locationIds());</span>
+<span class="fc" id="L108">        Specialty specialty = specialtyRepository.save(</span>
+<span class="fc" id="L109">                new Specialty(name, blankToNull(request.description()), request.appointmentMinutes().shortValue()));</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">        for (Location location : locations) {</span>
+<span class="fc" id="L111">            locationSpecialtyRepository.save(new LocationSpecialty(location, specialty));</span>
+<span class="fc" id="L112">        }</span>
+<span class="fc" id="L113">        auditService.record(AuditAction.SPECIALTY_CREATED, specialty.getId(),</span>
+<span class="fc" id="L114">                &quot;Especialidad &quot; + specialty.getName() + &quot; creada (&quot; + specialty.getAppointmentMinutes()</span>
+<span class="fc" id="L115">                        + &quot; min por cita; sedes: &quot; + describe(locations) + &quot;)&quot;);</span>
+<span class="fc" id="L116">        logger.info(&quot;Especialidad {} creada con {} sedes&quot;, specialty.getName(), locations.size());</span>
+<span class="fc" id="L117">        return toDetail(specialty, locations.stream().map(AdminCatalogService::toRef).toList());</span>
+    }
+
+    /**
+     * Edita una especialidad, sus sedes y su estado. Las relaciones con sedes que ya no figuran en la lista
+     * quedan inactivas (no se borran, para conservar el historial de cupos y citas).
+     *
+     * @param id      identificador de la especialidad
+     * @param request nuevos valores
+     * @return la especialidad actualizada
+     * @throws BusinessException {@code 404 RESOURCE_NOT_FOUND} si no existe la especialidad o una sede,
+     *                           {@code 409 SPECIALTY_NAME_TAKEN} si otra especialidad ya usa el nombre
+     */
+    @Transactional
+    public SpecialtyDetail updateSpecialty(Long id, SpecialtyRequest request) {
+<span class="fc" id="L132">        Specialty specialty = specialtyRepository.findById(id)</span>
+<span class="fc" id="L133">                .orElseThrow(() -&gt; BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND,</span>
+                        &quot;La especialidad no existe.&quot;));
+<span class="fc" id="L135">        String name = request.name().trim();</span>
+<span class="pc bpc" id="L136" title="1 of 2 branches missed.">        if (specialtyRepository.existsByNameIgnoreCaseAndIdNot(name, id)) {</span>
+<span class="nc" id="L137">            throw specialtyNameTaken();</span>
+        }
+<span class="fc" id="L139">        List&lt;Location&gt; locations = findLocations(request.locationIds());</span>
+<span class="fc" id="L140">        specialty.update(name, blankToNull(request.description()), request.appointmentMinutes().shortValue());</span>
+<span class="fc bfc" id="L141" title="All 2 branches covered.">        if (request.active() != null) {</span>
+<span class="fc" id="L142">            specialty.setActive(request.active());</span>
+        }
+
+<span class="fc" id="L145">        Set&lt;Long&gt; wantedIds = locations.stream().map(Location::getId).collect(Collectors.toSet());</span>
+<span class="fc" id="L146">        Set&lt;Long&gt; existingIds = new LinkedHashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        for (LocationSpecialty relation : locationSpecialtyRepository.findBySpecialtyId(id)) {</span>
+<span class="fc" id="L148">            existingIds.add(relation.getLocation().getId());</span>
+<span class="fc" id="L149">            relation.setActive(wantedIds.contains(relation.getLocation().getId()));</span>
+<span class="fc" id="L150">        }</span>
+<span class="fc bfc" id="L151" title="All 2 branches covered.">        for (Location location : locations) {</span>
+<span class="pc bpc" id="L152" title="1 of 2 branches missed.">            if (!existingIds.contains(location.getId())) {</span>
+<span class="nc" id="L153">                locationSpecialtyRepository.save(new LocationSpecialty(location, specialty));</span>
+            }
+<span class="fc" id="L155">        }</span>
+<span class="fc" id="L156">        auditService.record(AuditAction.SPECIALTY_UPDATED, specialty.getId(),</span>
+<span class="fc" id="L157">                &quot;Especialidad &quot; + specialty.getName() + &quot; actualizada (&quot; + specialty.getAppointmentMinutes()</span>
+<span class="fc bfc" id="L158" title="All 2 branches covered.">                        + &quot; min por cita; &quot; + (specialty.isActive() ? &quot;activa&quot; : &quot;inactiva&quot;) + &quot;; sedes: &quot;</span>
+<span class="fc" id="L159">                        + describe(locations) + &quot;)&quot;);</span>
+<span class="fc" id="L160">        logger.info(&quot;Especialidad {} actualizada; activa {}&quot;, specialty.getName(), specialty.isActive());</span>
+<span class="fc" id="L161">        return toDetail(specialty, locations.stream().map(AdminCatalogService::toRef).toList());</span>
+    }
+
+    /**
+     * Lista todos los médicos, activos e inactivos, con su especialidad.
+     *
+     * @return los médicos ordenados por apellidos
+     */
+    @Transactional(readOnly = true)
+    public List&lt;DoctorDetail&gt; listDoctors() {
+<span class="fc" id="L171">        return doctorRepository.findAllWithSpecialty().stream()</span>
+<span class="fc" id="L172">                .map(AdminCatalogService::toDetail)</span>
+<span class="fc" id="L173">                .toList();</span>
+    }
+
+    /**
+     * Crea un médico activo.
+     *
+     * @param request datos del médico
+     * @return el médico creado
+     * @throws BusinessException {@code 409 DOCTOR_LICENSE_TAKEN} si la colegiatura ya existe,
+     *                           {@code 404 RESOURCE_NOT_FOUND} si la especialidad no existe
+     */
+    @Transactional
+    public DoctorDetail createDoctor(DoctorRequest request) {
+<span class="fc" id="L186">        String license = request.license().trim();</span>
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        if (doctorRepository.existsByLicenseIgnoreCase(license)) {</span>
+<span class="fc" id="L188">            throw doctorLicenseTaken();</span>
+        }
+<span class="fc" id="L190">        Specialty specialty = findSpecialty(request.specialtyId());</span>
+<span class="fc" id="L191">        Doctor doctor = doctorRepository.save(new Doctor(license, blankToNull(request.specialistRegistry()),</span>
+<span class="fc" id="L192">                request.firstNames().trim(), request.lastNames().trim(), specialty));</span>
+<span class="fc" id="L193">        auditService.record(AuditAction.DOCTOR_CREATED, doctor.getId(),</span>
+<span class="fc" id="L194">                &quot;Médico &quot; + doctor.getFullName() + &quot; (CMP &quot; + doctor.getLicense() + &quot;) creado en &quot; + specialty.getName());</span>
+<span class="fc" id="L195">        logger.info(&quot;Médico {} creado en {}&quot;, doctor.getFullName(), specialty.getName());</span>
+<span class="fc" id="L196">        return toDetail(doctor);</span>
+    }
+
+    /**
+     * Edita los datos, la especialidad y el estado de un médico.
+     *
+     * @param id      identificador del médico
+     * @param request nuevos valores
+     * @return el médico actualizado
+     * @throws BusinessException {@code 404 RESOURCE_NOT_FOUND} si no existe el médico o la especialidad,
+     *                           {@code 409 DOCTOR_LICENSE_TAKEN} si otro médico ya usa la colegiatura
+     */
+    @Transactional
+    public DoctorDetail updateDoctor(Long id, DoctorRequest request) {
+<span class="fc" id="L210">        Doctor doctor = doctorRepository.findWithSpecialtyById(id)</span>
+<span class="pc" id="L211">                .orElseThrow(() -&gt; BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND, &quot;El médico no existe.&quot;));</span>
+<span class="fc" id="L212">        String license = request.license().trim();</span>
+<span class="pc bpc" id="L213" title="1 of 2 branches missed.">        if (doctorRepository.existsByLicenseIgnoreCaseAndIdNot(license, id)) {</span>
+<span class="nc" id="L214">            throw doctorLicenseTaken();</span>
+        }
+<span class="fc" id="L216">        Specialty specialty = findSpecialty(request.specialtyId());</span>
+<span class="fc" id="L217">        doctor.update(license, blankToNull(request.specialistRegistry()), request.firstNames().trim(),</span>
+<span class="fc" id="L218">                request.lastNames().trim(), specialty);</span>
+<span class="pc bpc" id="L219" title="1 of 2 branches missed.">        if (request.active() != null) {</span>
+<span class="fc" id="L220">            doctor.setActive(request.active());</span>
+        }
+<span class="fc" id="L222">        auditService.record(AuditAction.DOCTOR_UPDATED, doctor.getId(),</span>
+<span class="fc" id="L223">                &quot;Médico &quot; + doctor.getFullName() + &quot; (CMP &quot; + doctor.getLicense() + &quot;) actualizado: &quot;</span>
+<span class="pc bpc" id="L224" title="1 of 2 branches missed.">                        + specialty.getName() + &quot;, &quot; + (doctor.isActive() ? &quot;activo&quot; : &quot;inactivo&quot;));</span>
+<span class="fc" id="L225">        logger.info(&quot;Médico {} actualizado; activo {}&quot;, doctor.getFullName(), doctor.isActive());</span>
+<span class="fc" id="L226">        return toDetail(doctor);</span>
+    }
+
+    private List&lt;Location&gt; findLocations(List&lt;Long&gt; locationIds) {
+<span class="fc" id="L230">        List&lt;Location&gt; locations = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">        for (Long locationId : new LinkedHashSet&lt;&gt;(locationIds)) {</span>
+<span class="fc" id="L232">            locations.add(locationRepository.findById(locationId)</span>
+<span class="fc" id="L233">                    .orElseThrow(() -&gt; BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND,</span>
+                            &quot;La sede &quot; + locationId + &quot; no existe.&quot;)));
+<span class="fc" id="L235">        }</span>
+<span class="fc" id="L236">        locations.sort(Comparator.comparing(Location::getId));</span>
+<span class="fc" id="L237">        return locations;</span>
+    }
+
+    private Specialty findSpecialty(Long specialtyId) {
+<span class="fc" id="L241">        return specialtyRepository.findById(specialtyId)</span>
+<span class="fc" id="L242">                .orElseThrow(() -&gt; BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND,</span>
+                        &quot;La especialidad seleccionada no existe.&quot;));
+    }
+
+    private static BusinessException specialtyNameTaken() {
+<span class="fc" id="L247">        return BusinessException.conflict(ErrorCodes.SPECIALTY_NAME_TAKEN,</span>
+                &quot;Ya existe una especialidad con ese nombre.&quot;);
+    }
+
+    private static BusinessException doctorLicenseTaken() {
+<span class="fc" id="L252">        return BusinessException.conflict(ErrorCodes.DOCTOR_LICENSE_TAKEN,</span>
+                &quot;Ya existe un médico con ese número de colegiatura.&quot;);
+    }
+
+    private static String describe(List&lt;Location&gt; locations) {
+<span class="pc bpc" id="L257" title="1 of 2 branches missed.">        return locations.isEmpty() ? &quot;ninguna&quot;</span>
+<span class="fc" id="L258">                : locations.stream().map(Location::getName).collect(Collectors.joining(&quot;, &quot;));</span>
+    }
+
+    private static String blankToNull(String value) {
+<span class="pc bpc" id="L262" title="1 of 4 branches missed.">        return value == null || value.isBlank() ? null : value.trim();</span>
+    }
+
+    private static LocationRef toRef(Location location) {
+<span class="fc" id="L266">        return new LocationRef(location.getId(), location.getCode(), location.getName());</span>
+    }
+
+    private static SpecialtyDetail toDetail(Specialty specialty, List&lt;LocationRef&gt; locations) {
+<span class="fc" id="L270">        return new SpecialtyDetail(specialty.getId(), specialty.getName(), specialty.getDescription(),</span>
+<span class="fc" id="L271">                specialty.getAppointmentMinutes().intValue(), specialty.isActive(), locations);</span>
+    }
+
+    private static DoctorDetail toDetail(Doctor doctor) {
+<span class="fc" id="L275">        return new DoctorDetail(doctor.getId(), doctor.getLicense(), doctor.getSpecialistRegistry(),</span>
+<span class="fc" id="L276">                doctor.getFirstNames(), doctor.getLastNames(), doctor.getFullName(),</span>
+<span class="fc" id="L277">                new SpecialtyRef(doctor.getSpecialty().getId(), doctor.getSpecialty().getName()), doctor.isActive());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SlotRepository.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.schedule</a> &gt; <span class="el_source">SlotRepository.java</span></div><h1>SlotRepository.java</h1><pre class="source lang-java linenums">package com.medicitas.api.schedule;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+
+public interface SlotRepository extends JpaRepository&lt;Slot, Long&gt; {
+
+    /**
+     * Cambia el estado solo si el cupo sigue en el estado esperado. Devuelve 0 si otro proceso se adelantó.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(&quot;&quot;&quot;
+            update Slot s set s.status = :newStatus, s.version = s.version + 1
+            where s.id = :slotId and s.status = :expectedStatus&quot;&quot;&quot;)
+    int changeStatus(@Param(&quot;slotId&quot;) Long slotId, @Param(&quot;expectedStatus&quot;) SlotStatus expectedStatus,
+                     @Param(&quot;newStatus&quot;) SlotStatus newStatus);
+
+    default int take(Long slotId) {
+<span class="fc" id="L25">        return changeStatus(slotId, SlotStatus.FREE, SlotStatus.BOOKED);</span>
+    }
+
+    default int release(Long slotId) {
+<span class="fc" id="L29">        return changeStatus(slotId, SlotStatus.BOOKED, SlotStatus.FREE);</span>
+    }
+
+    @Query(&quot;&quot;&quot;
+            select s from Slot s
+            join fetch s.doctor d join fetch d.specialty join fetch s.location
+            where s.id = :slotId&quot;&quot;&quot;)
+    Optional&lt;Slot&gt; findDetailById(@Param(&quot;slotId&quot;) Long slotId);
+
+    @Query(&quot;&quot;&quot;
+            select s from Slot s
+            join fetch s.doctor d join fetch s.location l
+            where d.specialty.id = :specialtyId and l.id = :locationId and d.active = true
+              and s.status = :status and s.date between :from and :to
+            order by s.date, s.startTime, d.lastNames&quot;&quot;&quot;)
+    List&lt;Slot&gt; findBySpecialtyLocationAndRange(@Param(&quot;specialtyId&quot;) Long specialtyId,
+                                               @Param(&quot;locationId&quot;) Long locationId,
+                                               @Param(&quot;status&quot;) SlotStatus status,
+                                               @Param(&quot;from&quot;) LocalDate from,
+                                               @Param(&quot;to&quot;) LocalDate to);
+
+    @Query(&quot;&quot;&quot;
+            select s from Slot s
+            join fetch s.doctor d join fetch d.specialty join fetch s.location
+            where s.status = :status and s.date &gt; :date
+            order by s.date, s.startTime, s.id&quot;&quot;&quot;)
+    List&lt;Slot&gt; findWithDetailByStatusAfter(@Param(&quot;status&quot;) SlotStatus status, @Param(&quot;date&quot;) LocalDate date);
+
+    @Query(&quot;select s.status from Slot s where s.id = :slotId&quot;)
+    SlotStatus findStatusById(@Param(&quot;slotId&quot;) Long slotId);
+
+    // Issue #46: agenda del administrador y reportes de ocupación
+
+    /**
+     * Cupos de un médico en un rango de fechas, en cualquier estado, con médico y sede cargados.
+     *
+     * @param doctorId id del médico
+     * @param from     primera fecha (inclusive)
+     * @param to       última fecha (inclusive)
+     * @return los cupos ordenados por fecha y hora
+     */
+    @Query(&quot;&quot;&quot;
+            select s from Slot s
+            join fetch s.doctor d join fetch d.specialty join fetch s.location
+            where d.id = :doctorId and s.date between :from and :to
+            order by s.date, s.startTime&quot;&quot;&quot;)
+    List&lt;Slot&gt; findByDoctorAndRange(@Param(&quot;doctorId&quot;) Long doctorId, @Param(&quot;from&quot;) LocalDate from,
+                                    @Param(&quot;to&quot;) LocalDate to);
+
+    /**
+     * Todos los cupos de un rango de fechas, en cualquier estado, con médico, especialidad y sede cargados.
+     *
+     * @param from primera fecha (inclusive)
+     * @param to   última fecha (inclusive)
+     * @return los cupos del rango
+     */
+    @Query(&quot;&quot;&quot;
+            select s from Slot s
+            join fetch s.doctor d join fetch d.specialty join fetch s.location
+            where s.date between :from and :to&quot;&quot;&quot;)
+    List&lt;Slot&gt; findWithDetailByRange(@Param(&quot;from&quot;) LocalDate from, @Param(&quot;to&quot;) LocalDate to);
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

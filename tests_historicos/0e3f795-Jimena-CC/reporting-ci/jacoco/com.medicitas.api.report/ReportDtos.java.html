@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReportDtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">reporting-service</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.report</a> &gt; <span class="el_source">ReportDtos.java</span></div><h1>ReportDtos.java</h1><pre class="source lang-java linenums">package com.medicitas.api.report;
+
+import com.medicitas.api.appointment.AppointmentStatus;
+import com.medicitas.api.schedule.SlotStatus;
+
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * Respuestas de los reportes del administrador (issue #46, RF-24 a RF-26) y los hechos sobre los que se calculan.
+ */
+public final class ReportDtos {
+
+    private ReportDtos() {
+    }
+
+    /**
+     * Cita reducida a lo que los reportes necesitan.
+     *
+     * @param specialtyId   especialidad del médico de la cita
+     * @param specialtyName nombre de la especialidad
+     * @param locationId    sede del cupo
+     * @param locationName  nombre de la sede
+     * @param status        estado de la cita
+     */
+<span class="fc" id="L26">    public record AppointmentFact(Long specialtyId, String specialtyName, Long locationId, String locationName,</span>
+                                  AppointmentStatus status) {
+
+
+    }
+
+    /**
+     * Cupo reducido a lo que el reporte de ocupación necesita.
+     *
+     * @param specialtyId   especialidad del médico
+     * @param specialtyName nombre de la especialidad
+     * @param locationId    sede
+     * @param locationName  nombre de la sede
+     * @param status        estado del cupo
+     */
+<span class="fc" id="L41">    public record SlotFact(Long specialtyId, String specialtyName, Long locationId, String locationName,</span>
+                           SlotStatus status) {
+
+
+    }
+
+    /**
+     * Conteo de citas por estado.
+     *
+     * @param booked    reservadas (pendientes de atención)
+     * @param attended  atendidas
+     * @param cancelled anuladas
+     * @param noShow    no asistidas
+     * @param total     suma de las anteriores
+     */
+<span class="fc" id="L56">    public record StatusTotals(long booked, long attended, long cancelled, long noShow, long total) {</span>
+
+        /** Totales vacíos. */
+<span class="fc" id="L59">        public static final StatusTotals EMPTY = new StatusTotals(0, 0, 0, 0, 0);</span>
+
+        /**
+         * Suma una cita en el estado indicado.
+         *
+         * @param status estado de la cita
+         * @return los totales con la cita sumada
+         */
+        public StatusTotals plus(AppointmentStatus status) {
+<span class="fc" id="L68">            return new StatusTotals(</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">                    booked + (status == AppointmentStatus.BOOKED ? 1 : 0),</span>
+<span class="pc bpc" id="L70" title="1 of 2 branches missed.">                    attended + (status == AppointmentStatus.ATTENDED ? 1 : 0),</span>
+<span class="pc bpc" id="L71" title="1 of 2 branches missed.">                    cancelled + (status == AppointmentStatus.CANCELLED ? 1 : 0),</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">                    noShow + (status == AppointmentStatus.NO_SHOW ? 1 : 0),</span>
+                    total + 1);
+        }
+    }
+
+    /**
+     * Citas por estado de una especialidad.
+     *
+     * @param specialtyId   especialidad
+     * @param specialtyName nombre
+     * @param totals        conteo por estado
+     */
+<span class="fc" id="L84">    public record SpecialtyStatusRow(Long specialtyId, String specialtyName, StatusTotals totals) {</span>
+    }
+
+    /**
+     * Citas por estado de una sede.
+     *
+     * @param locationId   sede
+     * @param locationName nombre
+     * @param totals       conteo por estado
+     */
+<span class="fc" id="L94">    public record LocationStatusRow(Long locationId, String locationName, StatusTotals totals) {</span>
+    }
+
+    /**
+     * Reporte de citas por estado (RF-24).
+     *
+     * @param from        primera fecha de cita (inclusive)
+     * @param to          última fecha de cita (inclusive)
+     * @param totals      conteo general
+     * @param bySpecialty desglose por especialidad, ordenado por nombre
+     * @param byLocation  desglose por sede, ordenado por nombre
+     */
+<span class="fc" id="L106">    public record AppointmentsReport(LocalDate from, LocalDate to, StatusTotals totals,</span>
+                                     List&lt;SpecialtyStatusRow&gt; bySpecialty, List&lt;LocationStatusRow&gt; byLocation) {
+    }
+
+    /**
+     * Tasa de inasistencia de una especialidad: {@code noShow / (attended + noShow)}, o 0 si no hubo atenciones.
+     *
+     * @param specialtyId   especialidad
+     * @param specialtyName nombre
+     * @param attended      citas atendidas
+     * @param noShow        citas no asistidas
+     * @param rate          tasa entre 0 y 1, con cuatro decimales
+     */
+<span class="fc" id="L119">    public record NoShowRow(Long specialtyId, String specialtyName, long attended, long noShow, double rate) {</span>
+    }
+
+    /**
+     * Tasa de inasistencia general.
+     *
+     * @param attended citas atendidas
+     * @param noShow   citas no asistidas
+     * @param rate     tasa entre 0 y 1, con cuatro decimales
+     */
+<span class="fc" id="L129">    public record NoShowTotals(long attended, long noShow, double rate) {</span>
+    }
+
+    /**
+     * Reporte de tasa de inasistencia por especialidad (RF-25).
+     *
+     * @param from        primera fecha de cita (inclusive)
+     * @param to          última fecha de cita (inclusive)
+     * @param bySpecialty filas por especialidad, ordenadas por nombre
+     * @param total       tasa general
+     */
+<span class="fc" id="L140">    public record NoShowRateReport(LocalDate from, LocalDate to, List&lt;NoShowRow&gt; bySpecialty, NoShowTotals total) {</span>
+    }
+
+    /**
+     * Ocupación de una especialidad en una sede: {@code slotsBooked / slotsTotal}, o 0 si no hay cupos.
+     *
+     * @param specialtyId   especialidad
+     * @param specialtyName nombre de la especialidad
+     * @param locationId    sede
+     * @param locationName  nombre de la sede
+     * @param slotsTotal    cupos generados en el rango, sin contar los bloqueados
+     * @param slotsBlocked  cupos bloqueados en el rango (se informan aparte)
+     * @param slotsBooked   citas en estado reservada, atendida o no asistida
+     * @param rate          tasa entre 0 y 1, con cuatro decimales
+     */
+<span class="fc" id="L155">    public record OccupancyRow(Long specialtyId, String specialtyName, Long locationId, String locationName,</span>
+                               long slotsTotal, long slotsBlocked, long slotsBooked, double rate) {
+    }
+
+    /**
+     * Ocupación general.
+     *
+     * @param slotsTotal   cupos generados, sin contar los bloqueados
+     * @param slotsBlocked cupos bloqueados
+     * @param slotsBooked  citas reservadas, atendidas o no asistidas
+     * @param rate         tasa entre 0 y 1, con cuatro decimales
+     */
+<span class="fc" id="L167">    public record OccupancyTotals(long slotsTotal, long slotsBlocked, long slotsBooked, double rate) {</span>
+    }
+
+    /**
+     * Reporte de ocupación por especialidad y sede (RF-26).
+     *
+     * @param from  primera fecha (inclusive)
+     * @param to    última fecha (inclusive)
+     * @param rows  filas por especialidad y sede, ordenadas por especialidad y sede
+     * @param total ocupación general
+     */
+<span class="fc" id="L178">    public record OccupancyReport(LocalDate from, LocalDate to, List&lt;OccupancyRow&gt; rows, OccupancyTotals total) {</span>
+    }
+
+    /**
+     * Archivo CSV listo para descargar.
+     *
+     * @param fileName nombre sugerido, por ejemplo {@code reporte-citas_2026-10-01_2026-10-31.csv}
+     * @param content  bytes UTF-8 con BOM
+     */
+<span class="fc" id="L187">    public record CsvFile(String fileName, byte[] content) {</span>
+    }
+
+    /**
+     * Reporte exportado a Excel.
+     *
+     * @param fileName nombre sugerido, por ejemplo {@code reporte-citas_2026-10-01_2026-10-31.xlsx}
+     * @param content  bytes del libro {@code .xlsx}
+     */
+<span class="fc" id="L196">    public record XlsxFile(String fileName, byte[] content) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

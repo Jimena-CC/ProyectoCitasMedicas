@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PatientService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.patient</a> &gt; <span class="el_source">PatientService.java</span></div><h1>PatientService.java</h1><pre class="source lang-java linenums">package com.medicitas.api.patient;
+
+import com.medicitas.api.catalog.InsurancePlan;
+import com.medicitas.api.catalog.InsurancePlanRepository;
+import com.medicitas.api.common.BusinessException;
+import com.medicitas.api.common.ErrorCodes;
+import com.medicitas.api.patient.PatientDtos.InsuranceRequest;
+import com.medicitas.api.patient.PatientDtos.InsuranceResponse;
+import com.medicitas.api.patient.PatientDtos.PatientRequest;
+import com.medicitas.api.patient.PatientDtos.PatientResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+@Service
+public class PatientService {
+
+<span class="fc" id="L26">    private static final Logger logger = LoggerFactory.getLogger(PatientService.class);</span>
+
+<span class="fc" id="L28">    private static final Pattern DNI = Pattern.compile(&quot;\\d{8}&quot;);</span>
+<span class="fc" id="L29">    private static final Pattern FOREIGN_CARD = Pattern.compile(&quot;[A-Z0-9]{9,12}&quot;);</span>
+<span class="fc" id="L30">    private static final Pattern PASSPORT = Pattern.compile(&quot;[A-Z0-9]{6,12}&quot;);</span>
+
+    private static final String DUPLICATE_DOCUMENT_MESSAGE =
+            &quot;Ya existe un paciente registrado con ese documento. Identifícate con él para continuar.&quot;;
+
+    private final PatientRepository patientRepository;
+    private final PatientInsuranceRepository patientInsuranceRepository;
+    private final InsurancePlanRepository insurancePlanRepository;
+    private final Clock clock;
+
+    public PatientService(PatientRepository patientRepository, PatientInsuranceRepository patientInsuranceRepository,
+<span class="fc" id="L41">                          InsurancePlanRepository insurancePlanRepository, Clock clock) {</span>
+<span class="fc" id="L42">        this.patientRepository = patientRepository;</span>
+<span class="fc" id="L43">        this.patientInsuranceRepository = patientInsuranceRepository;</span>
+<span class="fc" id="L44">        this.insurancePlanRepository = insurancePlanRepository;</span>
+<span class="fc" id="L45">        this.clock = clock;</span>
+<span class="fc" id="L46">    }</span>
+
+    @Transactional(readOnly = true)
+    public PatientResponse findByDocument(DocumentType documentType, String documentNumber) {
+<span class="fc" id="L50">        String number = normalizeDocument(documentNumber);</span>
+<span class="fc" id="L51">        return patientRepository.findByDocumentTypeAndDocumentNumber(documentType, number)</span>
+<span class="fc" id="L52">                .map(this::toResponse)</span>
+<span class="fc" id="L53">                .orElseThrow(() -&gt; BusinessException.notFound(ErrorCodes.PATIENT_NOT_FOUND,</span>
+                        &quot;No encontramos un paciente con ese documento. Regístrate para continuar.&quot;));
+    }
+
+    @Transactional
+    public PatientResponse register(PatientRequest request) {
+<span class="fc" id="L59">        String number = normalizeDocument(request.documentNumber());</span>
+<span class="fc" id="L60">        validateDocumentFormat(request.documentType(), number);</span>
+<span class="fc bfc" id="L61" title="All 2 branches covered.">        if (patientRepository.existsByDocumentTypeAndDocumentNumber(request.documentType(), number)) {</span>
+<span class="fc" id="L62">            throw BusinessException.conflict(ErrorCodes.DUPLICATE_DOCUMENT, DUPLICATE_DOCUMENT_MESSAGE);</span>
+        }
+<span class="fc" id="L64">        Patient patient = new Patient(request.documentType(), number, request.firstNames().trim(),</span>
+<span class="fc" id="L65">                request.lastNames().trim(), request.birthDate(), request.sex(), request.phone(),</span>
+<span class="fc" id="L66">                request.email().trim().toLowerCase(Locale.ROOT),</span>
+<span class="pc bpc" id="L67" title="1 of 4 branches missed.">                request.acceptsNotifications() == null || request.acceptsNotifications(), Instant.now(clock));</span>
+        try {
+<span class="fc" id="L69">            patientRepository.saveAndFlush(patient);</span>
+<span class="nc" id="L70">        } catch (DataIntegrityViolationException ex) {</span>
+<span class="nc" id="L71">            throw BusinessException.conflict(ErrorCodes.DUPLICATE_DOCUMENT, DUPLICATE_DOCUMENT_MESSAGE);</span>
+<span class="fc" id="L72">        }</span>
+<span class="fc" id="L73">        logger.info(&quot;Paciente registrado con id {}&quot;, patient.getId());</span>
+<span class="fc" id="L74">        return toResponse(patient);</span>
+    }
+
+    /**
+     * Asocia el plan elegido como cobertura vigente. Los demás planes del paciente quedan suspendidos;
+     * sin {@code planId} el paciente pasa a atención particular.
+     */
+    @Transactional
+    public PatientResponse updateInsurance(Long patientId, InsuranceRequest request) {
+<span class="fc" id="L83">        Patient patient = patientRepository.findById(patientId)</span>
+<span class="fc" id="L84">                .orElseThrow(PatientService::patientNotFound);</span>
+<span class="fc" id="L85">        List&lt;PatientInsurance&gt; insurances = patientInsuranceRepository.findByPatientId(patientId);</span>
+
+<span class="fc" id="L87">        PatientInsurance chosen = null;</span>
+<span class="pc bpc" id="L88" title="1 of 2 branches missed.">        if (request.planId() != null) {</span>
+<span class="fc" id="L89">            InsurancePlan plan = insurancePlanRepository.findById(request.planId())</span>
+<span class="fc" id="L90">                    .filter(InsurancePlan::isActive)</span>
+<span class="pc" id="L91">                    .orElseThrow(() -&gt; BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND,</span>
+                            &quot;El plan de seguro seleccionado no existe.&quot;));
+<span class="fc" id="L93">            chosen = insurances.stream()</span>
+<span class="pc" id="L94">                    .filter(insurance -&gt; insurance.getPlan().getId().equals(plan.getId()))</span>
+<span class="fc" id="L95">                    .findFirst()</span>
+<span class="fc" id="L96">                    .orElseGet(() -&gt; patientInsuranceRepository.save(</span>
+                            new PatientInsurance(patient, plan, null, CoverageStatus.ACTIVE, null)));
+<span class="fc" id="L98">            chosen.setPolicyNumber(optionalText(request.policyNumber()));</span>
+<span class="fc" id="L99">            chosen.setCoverageStatus(CoverageStatus.ACTIVE);</span>
+        }
+<span class="pc bpc" id="L101" title="1 of 2 branches missed.">        for (PatientInsurance insurance : insurances) {</span>
+<span class="nc bnc" id="L102" title="All 4 branches missed.">            if (insurance != chosen &amp;&amp; insurance.getCoverageStatus() == CoverageStatus.ACTIVE) {</span>
+<span class="nc" id="L103">                insurance.setCoverageStatus(CoverageStatus.SUSPENDED);</span>
+            }
+<span class="nc" id="L105">        }</span>
+<span class="fc" id="L106">        logger.info(&quot;Cobertura del paciente {} actualizada a {}&quot;, patientId,</span>
+<span class="pc bpc" id="L107" title="1 of 2 branches missed.">                chosen == null ? &quot;particular&quot; : &quot;plan &quot; + request.planId());</span>
+<span class="fc" id="L108">        return toResponse(patient);</span>
+    }
+
+    private PatientResponse toResponse(Patient patient) {
+<span class="fc" id="L112">        InsuranceResponse insurance = patientInsuranceRepository</span>
+<span class="fc" id="L113">                .findWithPlanByPatientAndStatus(patient.getId(), CoverageStatus.ACTIVE).stream()</span>
+<span class="fc" id="L114">                .findFirst()</span>
+<span class="fc" id="L115">                .map(pi -&gt; new InsuranceResponse(pi.getId(), pi.getPlan().getInsurer().getName(),</span>
+<span class="fc" id="L116">                        pi.getPlan().getName(), pi.getPolicyNumber(), pi.getCoverageStatus()))</span>
+<span class="fc" id="L117">                .orElse(null);</span>
+<span class="fc" id="L118">        return new PatientResponse(patient.getId(), patient.getDocumentType(), patient.getDocumentNumber(),</span>
+<span class="fc" id="L119">                patient.getFirstNames(), patient.getLastNames(), patient.getBirthDate(),</span>
+<span class="fc" id="L120">                patient.getPhone(), patient.getEmail(), insurance);</span>
+    }
+
+    private static void validateDocumentFormat(DocumentType type, String number) {
+<span class="pc bpc" id="L124" title="2 of 3 branches missed.">        boolean valid = switch (type) {</span>
+<span class="fc" id="L125">            case DNI -&gt; DNI.matcher(number).matches();</span>
+<span class="nc" id="L126">            case CE -&gt; FOREIGN_CARD.matcher(number).matches();</span>
+<span class="pc" id="L127">            case PAS -&gt; PASSPORT.matcher(number).matches();</span>
+        };
+<span class="fc bfc" id="L129" title="All 2 branches covered.">        if (!valid) {</span>
+<span class="pc bpc" id="L130" title="2 of 3 branches missed.">            String message = switch (type) {</span>
+<span class="fc" id="L131">                case DNI -&gt; &quot;El DNI debe tener exactamente 8 dígitos.&quot;;</span>
+<span class="nc" id="L132">                case CE -&gt; &quot;El carné de extranjería debe tener entre 9 y 12 caracteres.&quot;;</span>
+<span class="pc" id="L133">                case PAS -&gt; &quot;El pasaporte debe tener entre 6 y 12 caracteres.&quot;;</span>
+            };
+<span class="fc" id="L135">            throw BusinessException.invalidData(&quot;documentNumber&quot;, message);</span>
+        }
+<span class="fc" id="L137">    }</span>
+
+    private static String normalizeDocument(String documentNumber) {
+<span class="pc bpc" id="L140" title="1 of 2 branches missed.">        return documentNumber == null ? &quot;&quot; : documentNumber.trim().toUpperCase(Locale.ROOT);</span>
+    }
+
+    private static String optionalText(String value) {
+<span class="pc bpc" id="L144" title="2 of 4 branches missed.">        return value == null || value.isBlank() ? null : value.trim();</span>
+    }
+
+    static BusinessException patientNotFound() {
+<span class="nc" id="L148">        return BusinessException.notFound(ErrorCodes.PATIENT_NOT_FOUND,</span>
+                &quot;No encontramos al paciente. Vuelve a identificarte con tu documento.&quot;);
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

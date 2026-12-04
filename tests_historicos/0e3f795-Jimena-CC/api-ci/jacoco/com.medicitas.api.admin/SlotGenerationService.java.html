@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SlotGenerationService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.admin</a> &gt; <span class="el_source">SlotGenerationService.java</span></div><h1>SlotGenerationService.java</h1><pre class="source lang-java linenums">package com.medicitas.api.admin;
+
+import com.medicitas.api.admin.AdminSlotDtos.SlotDetail;
+import com.medicitas.api.admin.AdminSlotDtos.SlotGenerationRequest;
+import com.medicitas.api.admin.AdminSlotDtos.SlotGenerationResult;
+import com.medicitas.api.audit.AuditAction;
+import com.medicitas.api.audit.AuditFormats;
+import com.medicitas.api.audit.AuditService;
+import com.medicitas.api.catalog.Doctor;
+import com.medicitas.api.catalog.DoctorRepository;
+import com.medicitas.api.catalog.Location;
+import com.medicitas.api.catalog.LocationRepository;
+import com.medicitas.api.catalog.LocationSpecialtyRepository;
+import com.medicitas.api.common.BusinessException;
+import com.medicitas.api.common.ErrorCodes;
+import com.medicitas.api.schedule.Slot;
+import com.medicitas.api.schedule.SlotRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Generación de cupos de agenda para un médico en una sede (CU-023, RF-23). El cálculo de los horarios es
+ * una función pura ({@link #plan}) que omite los que se cruzan con cupos ya existentes del médico, de modo que
+ * repetir una generación no duplica cupos ({@code uk_slot_doctor_schedule}: médico, fecha y hora de inicio).
+ */
+@Service
+public class SlotGenerationService {
+
+    /** Máximo de días que se pueden generar en una sola llamada. */
+    public static final int MAX_RANGE_DAYS = 92;
+
+    /** Días que se generan cuando la petición no indica ninguno. */
+<span class="fc" id="L46">    static final Set&lt;DayOfWeek&gt; DEFAULT_WEEKDAYS = EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.SATURDAY);</span>
+
+<span class="fc" id="L48">    private static final Logger logger = LoggerFactory.getLogger(SlotGenerationService.class);</span>
+
+    private final DoctorRepository doctorRepository;
+    private final LocationRepository locationRepository;
+    private final LocationSpecialtyRepository locationSpecialtyRepository;
+    private final SlotRepository slotRepository;
+    private final AuditService auditService;
+    private final Clock clock;
+
+    public SlotGenerationService(DoctorRepository doctorRepository, LocationRepository locationRepository,
+                                 LocationSpecialtyRepository locationSpecialtyRepository,
+<span class="fc" id="L59">                                 SlotRepository slotRepository, AuditService auditService, Clock clock) {</span>
+<span class="fc" id="L60">        this.doctorRepository = doctorRepository;</span>
+<span class="fc" id="L61">        this.locationRepository = locationRepository;</span>
+<span class="fc" id="L62">        this.locationSpecialtyRepository = locationSpecialtyRepository;</span>
+<span class="fc" id="L63">        this.slotRepository = slotRepository;</span>
+<span class="fc" id="L64">        this.auditService = auditService;</span>
+<span class="fc" id="L65">        this.clock = clock;</span>
+<span class="fc" id="L66">    }</span>
+
+    /**
+     * Horario de un cupo: fecha, hora de inicio y hora de fin.
+     *
+     * @param date      fecha
+     * @param startTime hora de inicio
+     * @param endTime   hora de fin
+     */
+<span class="fc" id="L75">    public record TimeWindow(LocalDate date, LocalTime startTime, LocalTime endTime) {</span>
+
+        /**
+         * Indica si dos horarios del mismo día se superponen.
+         *
+         * @param other otro horario
+         * @return {@code true} si comparten al menos un minuto
+         */
+        public boolean overlaps(TimeWindow other) {
+<span class="fc bfc" id="L84" title="All 6 branches covered.">            return date.equals(other.date) &amp;&amp; startTime.isBefore(other.endTime) &amp;&amp; other.startTime.isBefore(endTime);</span>
+        }
+
+        /**
+         * Horario de un cupo ya guardado.
+         *
+         * @param slot cupo
+         * @return su horario
+         */
+        public static TimeWindow of(Slot slot) {
+<span class="fc" id="L94">            return new TimeWindow(slot.getDate(), slot.getStartTime(), slot.getEndTime());</span>
+        }
+    }
+
+    /**
+     * Resultado del cálculo: horarios a crear y cuántos se omitieron por cruzarse con cupos existentes.
+     *
+     * @param toCreate horarios nuevos, ordenados por fecha y hora
+     * @param skipped  horarios omitidos
+     */
+<span class="fc" id="L104">    public record Plan(List&lt;TimeWindow&gt; toCreate, int skipped) {</span>
+    }
+
+    /**
+     * Calcula los horarios de cupo de un rango de fechas. Cada día incluido en {@code weekdays} se divide en
+     * bloques de {@code durationMinutes} desde {@code startTime}; el último bloque termina como máximo en
+     * {@code endTime}. Un horario que se cruza con alguno de {@code existing} se omite y se cuenta en {@code skipped}.
+     *
+     * @param from            primera fecha (inclusive)
+     * @param to              última fecha (inclusive)
+     * @param startTime       hora del primer cupo
+     * @param endTime         hora límite del último cupo
+     * @param weekdays        días de la semana a incluir
+     * @param durationMinutes duración de cada cupo en minutos, mayor que cero
+     * @param existing        horarios que el médico ya tiene en el rango
+     * @return el plan de creación
+     */
+    public static Plan plan(LocalDate from, LocalDate to, LocalTime startTime, LocalTime endTime,
+                            Set&lt;DayOfWeek&gt; weekdays, int durationMinutes, Collection&lt;TimeWindow&gt; existing) {
+<span class="fc" id="L123">        List&lt;TimeWindow&gt; toCreate = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L124">        int skipped = 0;</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">        for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {</span>
+<span class="fc bfc" id="L126" title="All 2 branches covered.">            if (!weekdays.contains(date.getDayOfWeek())) {</span>
+<span class="fc" id="L127">                continue;</span>
+            }
+<span class="fc bfc" id="L129" title="All 2 branches covered.">            for (LocalTime start = startTime; fits(start, durationMinutes, endTime); start = start.plusMinutes(durationMinutes)) {</span>
+<span class="fc" id="L130">                TimeWindow candidate = new TimeWindow(date, start, start.plusMinutes(durationMinutes));</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">                if (existing.stream().anyMatch(candidate::overlaps)) {</span>
+<span class="fc" id="L132">                    skipped++;</span>
+                } else {
+<span class="fc" id="L134">                    toCreate.add(candidate);</span>
+                }
+            }
+        }
+<span class="fc" id="L138">        return new Plan(List.copyOf(toCreate), skipped);</span>
+    }
+
+    /** Un cupo cabe si termina a más tardar en {@code endTime} sin cruzar la medianoche. */
+    private static boolean fits(LocalTime start, int durationMinutes, LocalTime endTime) {
+<span class="fc" id="L143">        LocalTime end = start.plusMinutes(durationMinutes);</span>
+<span class="pc bpc" id="L144" title="2 of 6 branches missed.">        return !end.isBefore(start) &amp;&amp; !end.isAfter(endTime) &amp;&amp; end.isAfter(start);</span>
+    }
+
+    /**
+     * Genera los cupos libres de un médico en una sede y lo registra en la auditoría.
+     *
+     * @param request médico, sede, consultorio, rango de fechas, horario, días y duración
+     * @return cupos creados, omitidos y el detalle de los creados
+     * @throws BusinessException {@code 404 RESOURCE_NOT_FOUND} si el médico o la sede no existen,
+     *                           {@code 422 DOCTOR_INACTIVE} si el médico está inactivo,
+     *                           {@code 422 SPECIALTY_NOT_OFFERED} si la sede no atiende su especialidad,
+     *                           {@code 400 INVALID_DATA} si el rango o el horario no son válidos
+     */
+    @Transactional
+    public SlotGenerationResult generate(SlotGenerationRequest request) {
+<span class="fc" id="L159">        Doctor doctor = doctorRepository.findWithSpecialtyById(request.doctorId())</span>
+<span class="fc" id="L160">                .orElseThrow(() -&gt; BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND, &quot;El médico no existe.&quot;));</span>
+<span class="fc bfc" id="L161" title="All 2 branches covered.">        if (!doctor.isActive()) {</span>
+<span class="fc" id="L162">            throw BusinessException.ruleViolated(ErrorCodes.DOCTOR_INACTIVE,</span>
+                    &quot;El médico está inactivo. Actívalo antes de generar su agenda.&quot;);
+        }
+<span class="fc" id="L165">        Location location = locationRepository.findById(request.locationId())</span>
+<span class="pc" id="L166">                .orElseThrow(() -&gt; BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND, &quot;La sede no existe.&quot;));</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">        if (!locationSpecialtyRepository.isOffered(location.getId(), doctor.getSpecialty().getId())) {</span>
+<span class="fc" id="L168">            throw BusinessException.ruleViolated(ErrorCodes.SPECIALTY_NOT_OFFERED,</span>
+<span class="fc" id="L169">                    &quot;La sede &quot; + location.getName() + &quot; no atiende &quot; + doctor.getSpecialty().getName()</span>
+                            + &quot;. Agrega la sede a la especialidad antes de generar la agenda.&quot;);
+        }
+<span class="fc" id="L172">        validateRange(request.from(), request.to());</span>
+<span class="fc bfc" id="L173" title="All 2 branches covered.">        if (!request.endTime().isAfter(request.startTime())) {</span>
+<span class="fc" id="L174">            throw BusinessException.invalidData(&quot;endTime&quot;, &quot;La hora de fin debe ser posterior a la hora de inicio.&quot;);</span>
+        }
+<span class="pc bpc" id="L176" title="1 of 4 branches missed.">        Set&lt;DayOfWeek&gt; weekdays = request.weekdays() == null || request.weekdays().isEmpty()</span>
+<span class="fc" id="L177">                ? DEFAULT_WEEKDAYS</span>
+<span class="fc" id="L178">                : EnumSet.copyOf(request.weekdays());</span>
+<span class="fc bfc" id="L179" title="All 2 branches covered.">        int duration = request.durationMinutes() != null</span>
+<span class="fc" id="L180">                ? request.durationMinutes()</span>
+<span class="fc" id="L181">                : doctor.getSpecialty().getAppointmentMinutes();</span>
+<span class="fc bfc" id="L182" title="All 2 branches covered.">        if (ChronoUnit.MINUTES.between(request.startTime(), request.endTime()) &lt; duration) {</span>
+<span class="fc" id="L183">            throw BusinessException.invalidData(&quot;endTime&quot;,</span>
+                    &quot;Entre la hora de inicio y la de fin no cabe ni un cupo de &quot; + duration + &quot; minutos.&quot;);
+        }
+
+<span class="fc" id="L187">        List&lt;TimeWindow&gt; existing = slotRepository.findByDoctorAndRange(doctor.getId(), request.from(), request.to())</span>
+<span class="fc" id="L188">                .stream().map(TimeWindow::of).toList();</span>
+<span class="fc" id="L189">        Plan plan = plan(request.from(), request.to(), request.startTime(), request.endTime(), weekdays, duration,</span>
+                existing);
+<span class="pc bpc" id="L191" title="2 of 4 branches missed.">        String room = request.room() == null || request.room().isBlank() ? null : request.room().trim();</span>
+<span class="fc" id="L192">        List&lt;Slot&gt; slots = plan.toCreate().stream()</span>
+<span class="fc" id="L193">                .map(window -&gt; new Slot(doctor, location, window.date(), window.startTime(), window.endTime(), room))</span>
+<span class="fc" id="L194">                .toList();</span>
+<span class="fc" id="L195">        slotRepository.saveAll(slots);</span>
+
+<span class="fc" id="L197">        auditService.record(AuditAction.SLOTS_GENERATED, null,</span>
+<span class="fc" id="L198">                &quot;Se generaron &quot; + slots.size() + &quot; cupos de &quot; + duration + &quot; min para &quot; + doctor.getFullName()</span>
+<span class="fc" id="L199">                        + &quot; en &quot; + location.getName() + &quot; del &quot; + AuditFormats.date(request.from()) + &quot; al &quot; + AuditFormats.date(request.to()) + &quot; (&quot;</span>
+<span class="fc" id="L200">                        + request.startTime() + &quot; a &quot; + request.endTime() + &quot;)&quot;</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">                        + (plan.skipped() == 0 ? &quot;&quot; : &quot;; &quot; + plan.skipped() + &quot; omitidos por cruzarse con cupos existentes&quot;));</span>
+<span class="fc" id="L202">        logger.info(&quot;Agenda generada para el médico {}: {} cupos creados, {} omitidos&quot;, doctor.getId(), slots.size(),</span>
+<span class="fc" id="L203">                plan.skipped());</span>
+<span class="fc" id="L204">        return new SlotGenerationResult(slots.size(), plan.skipped(),</span>
+<span class="fc" id="L205">                slots.stream().map(SlotDetail::from).toList());</span>
+    }
+
+    /**
+     * Valida un rango de fechas de agenda: ordenado, no anterior a hoy y de como máximo {@link #MAX_RANGE_DAYS} días.
+     *
+     * @param from primera fecha
+     * @param to   última fecha
+     * @throws BusinessException {@code 400 INVALID_DATA} con el campo que falla
+     */
+    void validateRange(LocalDate from, LocalDate to) {
+<span class="fc bfc" id="L216" title="All 2 branches covered.">        if (from.isBefore(LocalDate.now(clock))) {</span>
+<span class="fc" id="L217">            throw BusinessException.invalidData(&quot;from&quot;, &quot;La fecha inicial no puede ser anterior a hoy.&quot;);</span>
+        }
+<span class="fc" id="L219">        validateOrderedRange(from, to, MAX_RANGE_DAYS);</span>
+<span class="fc" id="L220">    }</span>
+
+    /**
+     * Valida que {@code from} no sea posterior a {@code to} y que el rango no supere {@code maxDays} días.
+     *
+     * @param from    primera fecha
+     * @param to      última fecha
+     * @param maxDays máximo de días, ambos inclusive
+     * @throws BusinessException {@code 400 INVALID_DATA} en el campo {@code to}
+     */
+    static void validateOrderedRange(LocalDate from, LocalDate to, int maxDays) {
+<span class="fc bfc" id="L231" title="All 2 branches covered.">        if (to.isBefore(from)) {</span>
+<span class="fc" id="L232">            throw BusinessException.invalidData(&quot;to&quot;, &quot;La fecha final debe ser igual o posterior a la fecha inicial.&quot;);</span>
+        }
+<span class="fc bfc" id="L234" title="All 2 branches covered.">        if (ChronoUnit.DAYS.between(from, to) + 1 &gt; maxDays) {</span>
+<span class="fc" id="L235">            throw BusinessException.invalidData(&quot;to&quot;, &quot;El rango no puede superar los &quot; + maxDays + &quot; días.&quot;);</span>
+        }
+<span class="fc" id="L237">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

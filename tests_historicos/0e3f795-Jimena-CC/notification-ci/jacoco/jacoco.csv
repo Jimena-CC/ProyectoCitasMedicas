@@ -1,0 +1,9 @@
+GROUP,PACKAGE,CLASS,INSTRUCTION_MISSED,INSTRUCTION_COVERED,BRANCH_MISSED,BRANCH_COVERED,LINE_MISSED,LINE_COVERED,COMPLEXITY_MISSED,COMPLEXITY_COVERED,METHOD_MISSED,METHOD_COVERED
+notification-worker,com.medicitas.worker,DispatchEvent,0,40,0,10,0,2,0,7,0,2
+notification-worker,com.medicitas.worker,DispatchHandler,134,30,9,7,11,3,8,3,2,1
+notification-worker,com.medicitas.worker,NotificationConsumer,182,0,16,0,24,0,10,0,2,0
+notification-worker,com.medicitas.worker,TraceContext.new TextMapGetter() {...},5,10,1,1,1,2,2,2,1,2
+notification-worker,com.medicitas.worker,WorkerApplication,8,0,0,0,2,0,2,0,2,0
+notification-worker,com.medicitas.worker,BrokerConnection,115,0,8,0,17,0,7,0,3,0
+notification-worker,com.medicitas.worker,DlqReplay,249,19,35,5,28,2,21,3,3,1
+notification-worker,com.medicitas.worker,TraceContext,3,31,0,2,1,5,1,4,1,3

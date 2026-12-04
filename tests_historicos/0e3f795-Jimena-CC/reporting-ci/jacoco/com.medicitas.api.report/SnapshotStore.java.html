@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SnapshotStore.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">reporting-service</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.report</a> &gt; <span class="el_source">SnapshotStore.java</span></div><h1>SnapshotStore.java</h1><pre class="source lang-java linenums">package com.medicitas.api.report;
+import com.medicitas.api.appointment.AppointmentStatus;
+import com.medicitas.api.schedule.SlotStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.util.UUID;
+import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.List;
+@Service
+public class SnapshotStore {
+    private final JdbcTemplate jdbc;
+<span class="nc" id="L15">    public SnapshotStore(JdbcTemplate jdbc){this.jdbc=jdbc;}</span>
+    @Transactional
+    public ReportingSnapshot storeAndRead(ReportingSnapshot snapshot){
+<span class="nc" id="L18">        var id=UUID.randomUUID();</span>
+<span class="nc" id="L19">        jdbc.update(&quot;INSERT INTO report_snapshot(id,range_from,range_to) VALUES (?,?,?)&quot;,id,snapshot.from(),snapshot.to());</span>
+<span class="nc" id="L20">        List&lt;Object[]&gt; rows=new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L21" title="All 2 branches missed.">        for(var a:snapshot.appointments()) rows.add(new Object[]{id,&quot;A&quot;,a.specialtyId(),a.specialtyName(),a.locationId(),a.locationName(),a.status().name()});</span>
+<span class="nc bnc" id="L22" title="All 2 branches missed.">        for(var a:snapshot.slots()) rows.add(new Object[]{id,&quot;S&quot;,a.specialtyId(),a.specialtyName(),a.locationId(),a.locationName(),a.status().name()});</span>
+<span class="nc bnc" id="L23" title="All 2 branches missed.">        if(!rows.isEmpty())jdbc.batchUpdate(&quot;INSERT INTO report_fact(snapshot_id,kind,specialty_id,specialty_name,location_id,location_name,status) VALUES (?,?,?,?,?,?,?)&quot;,rows);</span>
+<span class="nc" id="L24">        List&lt;Object[]&gt; catalog=new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L25" title="All 2 branches missed.">        for(var s:snapshot.specialtyIds())catalog.add(new Object[]{id,&quot;S&quot;,s});</span>
+<span class="nc bnc" id="L26" title="All 2 branches missed.">        for(var l:snapshot.locationIds())catalog.add(new Object[]{id,&quot;L&quot;,l});</span>
+<span class="nc bnc" id="L27" title="All 2 branches missed.">        if(!catalog.isEmpty())jdbc.batchUpdate(&quot;INSERT INTO report_catalog(snapshot_id,kind,catalog_id) VALUES (?,?,?)&quot;,catalog);</span>
+<span class="nc" id="L28">        var appointments=jdbc.query(&quot;SELECT specialty_id,specialty_name,location_id,location_name,status FROM report_fact WHERE snapshot_id=? AND kind='A'&quot;,</span>
+<span class="nc" id="L29">            (rs,n)-&gt;new ReportDtos.AppointmentFact(rs.getLong(1),rs.getString(2),rs.getLong(3),rs.getString(4),AppointmentStatus.valueOf(rs.getString(5))),id);</span>
+<span class="nc" id="L30">        var slots=jdbc.query(&quot;SELECT specialty_id,specialty_name,location_id,location_name,status FROM report_fact WHERE snapshot_id=? AND kind='S'&quot;,</span>
+<span class="nc" id="L31">            (rs,n)-&gt;new ReportDtos.SlotFact(rs.getLong(1),rs.getString(2),rs.getLong(3),rs.getString(4),SlotStatus.valueOf(rs.getString(5))),id);</span>
+<span class="nc" id="L32">        return new ReportingSnapshot(snapshot.from(),snapshot.to(),new HashSet&lt;&gt;(jdbc.queryForList(&quot;SELECT catalog_id FROM report_catalog WHERE snapshot_id=? AND kind='S'&quot;,Long.class,id)),</span>
+<span class="nc" id="L33">            new HashSet&lt;&gt;(jdbc.queryForList(&quot;SELECT catalog_id FROM report_catalog WHERE snapshot_id=? AND kind='L'&quot;,Long.class,id)),appointments,slots);</span>
+    }
+    @Scheduled(fixedDelayString=&quot;${reporting.cleanup-interval-ms:60000}&quot;)
+<span class="nc" id="L36">    public void cleanup(){jdbc.update(&quot;DELETE FROM report_snapshot WHERE captured_at &lt; now()-interval '1 hour'&quot;);}</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdminAuditController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.admin</a> &gt; <span class="el_source">AdminAuditController.java</span></div><h1>AdminAuditController.java</h1><pre class="source lang-java linenums">package com.medicitas.api.admin;
+
+import com.medicitas.api.admin.AdminAuditDtos.AuditEntry;
+import com.medicitas.api.admin.AdminAuditDtos.PageResponse;
+import com.medicitas.api.security.ClinicSecurityScheme;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDate;
+
+/**
+ * Consulta del registro de auditoría (CU-024, RF-20). Solo rol {@code ADMIN}.
+ */
+@RestController
+@RequestMapping(&quot;/api/v1/admin/audit&quot;)
+@Tag(name = &quot;Administración - Auditoría&quot;, description = &quot;Consulta paginada del registro de auditoría&quot;)
+@SecurityRequirement(name = ClinicSecurityScheme.BEARER)
+public class AdminAuditController {
+
+    private final AdminAuditService adminAuditService;
+
+<span class="fc" id="L28">    public AdminAuditController(AdminAuditService adminAuditService) {</span>
+<span class="fc" id="L29">        this.adminAuditService = adminAuditService;</span>
+<span class="fc" id="L30">    }</span>
+
+    /**
+     * Busca registros de auditoría, del más reciente al más antiguo.
+     *
+     * @param entity entidad afectada, opcional
+     * @param action acción, opcional
+     * @param userId usuario responsable, opcional
+     * @param from   primera fecha (inclusive), opcional
+     * @param to     última fecha (inclusive), opcional
+     * @param page   número de página, desde 0
+     * @param size   tamaño de página, de 1 a 100
+     * @return la página de registros
+     */
+    @GetMapping
+    @Operation(summary = &quot;Consultar la auditoría con filtros por entidad, acción, usuario y fechas (RF-20)&quot;)
+    public PageResponse&lt;AuditEntry&gt; search(
+            @RequestParam(required = false) String entity,
+            @RequestParam(required = false) String action,
+            @RequestParam(required = false) Long userId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = &quot;0&quot;) int page,
+            @RequestParam(defaultValue = &quot;20&quot;) int size) {
+<span class="fc" id="L54">        return adminAuditService.search(entity, action, userId, from, to, page, size);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

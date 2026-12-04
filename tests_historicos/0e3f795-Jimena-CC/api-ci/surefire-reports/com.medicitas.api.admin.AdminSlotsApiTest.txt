@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: com.medicitas.api.admin.AdminSlotsApiTest
+-------------------------------------------------------------------------------
+Tests run: 0, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.079 s -- in com.medicitas.api.admin.AdminSlotsApiTest

@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AppointmentService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.appointment</a> &gt; <span class="el_source">AppointmentService.java</span></div><h1>AppointmentService.java</h1><pre class="source lang-java linenums">package com.medicitas.api.appointment;
+
+import com.medicitas.api.appointment.AppointmentDtos.AppointmentRequest;
+import com.medicitas.api.appointment.AppointmentDtos.AppointmentResponse;
+import com.medicitas.api.appointment.AppointmentDtos.BookingResult;
+import com.medicitas.api.appointment.AppointmentDtos.RescheduleRequest;
+import com.medicitas.api.audit.AuditAction;
+import com.medicitas.api.audit.AuditFormats;
+import com.medicitas.api.audit.AuditService;
+import com.medicitas.api.common.BusinessException;
+import com.medicitas.api.common.ErrorCodes;
+import com.medicitas.api.notification.NotificationService;
+import com.medicitas.api.notification.NotificationsToSendEvent;
+import com.medicitas.api.patient.Patient;
+import com.medicitas.api.patient.PatientInsurance;
+import com.medicitas.api.patient.PatientInsuranceRepository;
+import com.medicitas.api.patient.PatientRepository;
+import com.medicitas.api.schedule.Slot;
+import com.medicitas.api.schedule.SlotRepository;
+import com.medicitas.api.security.AppUser;
+import com.medicitas.api.security.CurrentUserService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Reglas de agendamiento: reserva, reprogramación y anulación (RF-06 a RF-11, RNF-07).
+ * Cada operación deja su traza en el historial de la cita y en el registro de auditoría con el usuario
+ * del personal responsable, o sin usuario cuando actúa el paciente desde el kiosko.
+ */
+@Service
+public class AppointmentService {
+
+<span class="fc" id="L44">    private static final Logger logger = LoggerFactory.getLogger(AppointmentService.class);</span>
+
+    /** Id que ninguna cita tiene: se usa cuando no hay cita que excluir del control de cruces. */
+    private static final long NO_EXCLUSION = -1L;
+
+    private final AppointmentRepository appointmentRepository;
+    private final SlotRepository slotRepository;
+    private final PatientRepository patientRepository;
+    private final PatientInsuranceRepository patientInsuranceRepository;
+    private final AppointmentHistoryRepository appointmentHistoryRepository;
+    private final NotificationService notificationService;
+    private final AppointmentCodeGenerator appointmentCodeGenerator;
+    private final ApplicationEventPublisher eventPublisher;
+    private final AuditService auditService;
+    private final CurrentUserService currentUserService;
+    private final Clock clock;
+
+    public AppointmentService(AppointmentRepository appointmentRepository, SlotRepository slotRepository,
+                              PatientRepository patientRepository, PatientInsuranceRepository patientInsuranceRepository,
+                              AppointmentHistoryRepository appointmentHistoryRepository,
+                              NotificationService notificationService,
+                              AppointmentCodeGenerator appointmentCodeGenerator,
+                              ApplicationEventPublisher eventPublisher, AuditService auditService,
+<span class="fc" id="L67">                              CurrentUserService currentUserService, Clock clock) {</span>
+<span class="fc" id="L68">        this.appointmentRepository = appointmentRepository;</span>
+<span class="fc" id="L69">        this.slotRepository = slotRepository;</span>
+<span class="fc" id="L70">        this.patientRepository = patientRepository;</span>
+<span class="fc" id="L71">        this.patientInsuranceRepository = patientInsuranceRepository;</span>
+<span class="fc" id="L72">        this.appointmentHistoryRepository = appointmentHistoryRepository;</span>
+<span class="fc" id="L73">        this.notificationService = notificationService;</span>
+<span class="fc" id="L74">        this.appointmentCodeGenerator = appointmentCodeGenerator;</span>
+<span class="fc" id="L75">        this.eventPublisher = eventPublisher;</span>
+<span class="fc" id="L76">        this.auditService = auditService;</span>
+<span class="fc" id="L77">        this.currentUserService = currentUserService;</span>
+<span class="fc" id="L78">        this.clock = clock;</span>
+<span class="fc" id="L79">    }</span>
+
+    @Transactional
+    public BookingResult book(AppointmentRequest request, UUID idempotencyKey) {
+<span class="fc" id="L83">        var previousBooking = appointmentRepository.findByIdempotencyKey(idempotencyKey);</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">        if (previousBooking.isPresent()) {</span>
+<span class="fc" id="L85">            logger.info(&quot;Reintento con clave {}: se devuelve la cita {}&quot;, idempotencyKey, previousBooking.get().getCode());</span>
+<span class="fc" id="L86">            return new BookingResult(AppointmentResponse.from(previousBooking.get(), clock.getZone()), false);</span>
+        }
+
+<span class="fc" id="L89">        Patient patient = patientRepository.findById(request.patientId())</span>
+<span class="fc" id="L90">                .orElseThrow(AppointmentService::patientNotFound);</span>
+<span class="fc" id="L91">        Slot slot = slotRepository.findDetailById(request.slotId())</span>
+<span class="fc" id="L92">                .orElseThrow(AppointmentService::slotNotFound);</span>
+<span class="fc" id="L93">        PatientInsurance insurance = resolveInsurance(patient, request.patientInsuranceId());</span>
+
+<span class="fc" id="L95">        validateFutureSlot(slot);</span>
+<span class="fc" id="L96">        validateNoOverlap(patient.getId(), slot, NO_EXCLUSION);</span>
+<span class="fc" id="L97">        takeSlot(slot.getId());</span>
+
+<span class="fc" id="L99">        AppUser actor = currentUserService.current().orElse(null);</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        BookingChannel channel = actor == null ? BookingChannel.KIOSK : BookingChannel.FRONT_DESK;</span>
+<span class="fc" id="L101">        Instant now = Instant.now(clock);</span>
+<span class="fc" id="L102">        Appointment appointment = new Appointment(appointmentCodeGenerator.generate(), patient, slot, insurance,</span>
+<span class="fc" id="L103">                request.visitReason().trim(), channel, idempotencyKey, now);</span>
+<span class="fc" id="L104">        appointmentRepository.save(appointment);</span>
+<span class="fc" id="L105">        appointmentHistoryRepository.save(AppointmentHistory.record(appointment, AppointmentEvent.BOOKING, null,</span>
+                AppointmentStatus.BOOKED, null, slot, actor, null, now));
+<span class="fc" id="L107">        auditService.record(actor, AuditAction.APPOINTMENT_BOOKED, appointment.getId(),</span>
+<span class="fc" id="L108">                &quot;Cita &quot; + appointment.getCode() + &quot; reservada para &quot; + AuditFormats.patient(patient) + &quot; el &quot;</span>
+<span class="fc" id="L109">                        + AuditFormats.slot(slot) + &quot;, &quot; + describe(channel));</span>
+<span class="fc" id="L110">        publish(notificationService.scheduleForBooking(appointment));</span>
+
+<span class="fc" id="L112">        logger.info(&quot;Cita {} reservada: cupo {} para el paciente {}&quot;, appointment.getCode(), slot.getId(), patient.getId());</span>
+<span class="fc" id="L113">        return new BookingResult(AppointmentResponse.from(appointment, clock.getZone()), true);</span>
+    }
+
+    @Transactional(readOnly = true)
+    public List&lt;AppointmentResponse&gt; listByPatient(Long patientId, boolean onlyUpcoming) {
+<span class="pc bpc" id="L118" title="1 of 2 branches missed.">        if (!patientRepository.existsById(patientId)) {</span>
+<span class="nc" id="L119">            throw patientNotFound();</span>
+        }
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        if (!onlyUpcoming) {</span>
+<span class="fc" id="L122">            return appointmentRepository.findAllByPatient(patientId).stream()</span>
+<span class="fc" id="L123">                    .map(appointment -&gt; AppointmentResponse.from(appointment, clock.getZone()))</span>
+<span class="fc" id="L124">                    .toList();</span>
+        }
+<span class="fc" id="L126">        LocalDateTime now = LocalDateTime.now(clock);</span>
+<span class="fc" id="L127">        return appointmentRepository.findByPatientStatusFrom(patientId, AppointmentStatus.BOOKED, LocalDate.now(clock)).stream()</span>
+<span class="fc" id="L128">                .filter(appointment -&gt; appointment.getSlot().getStart().isAfter(now))</span>
+<span class="fc" id="L129">                .map(appointment -&gt; AppointmentResponse.from(appointment, clock.getZone()))</span>
+<span class="fc" id="L130">                .toList();</span>
+    }
+
+    /**
+     * Traslada la cita a otro cupo de la misma especialidad y libera el original (RF-09).
+     */
+    @Transactional
+    public AppointmentResponse reschedule(Long appointmentId, RescheduleRequest request) {
+<span class="fc" id="L138">        Appointment appointment = appointmentRepository.findDetailById(appointmentId)</span>
+<span class="fc" id="L139">                .orElseThrow(AppointmentService::appointmentNotFound);</span>
+<span class="fc" id="L140">        validateModifiable(appointment);</span>
+
+<span class="fc" id="L142">        Slot previousSlot = appointment.getSlot();</span>
+<span class="pc bpc" id="L143" title="1 of 2 branches missed.">        if (previousSlot.getId().equals(request.newSlotId())) {</span>
+<span class="nc" id="L144">            throw BusinessException.conflict(ErrorCodes.SLOT_NOT_AVAILABLE,</span>
+                    &quot;Tu cita ya está reservada en ese horario. Elige un horario diferente.&quot;);
+        }
+<span class="fc" id="L147">        Slot newSlot = slotRepository.findDetailById(request.newSlotId())</span>
+<span class="fc" id="L148">                .orElseThrow(AppointmentService::slotNotFound);</span>
+<span class="fc" id="L149">        Long previousSpecialty = previousSlot.getDoctor().getSpecialty().getId();</span>
+<span class="pc bpc" id="L150" title="1 of 2 branches missed.">        if (!newSlot.getDoctor().getSpecialty().getId().equals(previousSpecialty)) {</span>
+<span class="nc" id="L151">            throw BusinessException.ruleViolated(ErrorCodes.APPOINTMENT_NOT_MODIFIABLE,</span>
+                    &quot;Solo puedes reprogramar a un horario de la misma especialidad. Para otra especialidad, reserva una nueva cita.&quot;);
+        }
+<span class="fc" id="L154">        validateFutureSlot(newSlot);</span>
+<span class="fc" id="L155">        validateNoOverlap(appointment.getPatient().getId(), newSlot, appointment.getId());</span>
+
+<span class="fc" id="L157">        takeSlot(newSlot.getId());</span>
+<span class="fc" id="L158">        slotRepository.release(previousSlot.getId());</span>
+
+<span class="fc" id="L160">        AppUser actor = currentUserService.current().orElse(null);</span>
+<span class="fc" id="L161">        Instant now = Instant.now(clock);</span>
+<span class="fc" id="L162">        appointment.reschedule(newSlot, now);</span>
+<span class="fc" id="L163">        appointmentHistoryRepository.save(AppointmentHistory.record(appointment, AppointmentEvent.RESCHEDULE,</span>
+                AppointmentStatus.BOOKED, AppointmentStatus.BOOKED, previousSlot, newSlot, actor, null, now));
+<span class="fc" id="L165">        auditService.record(actor, AuditAction.APPOINTMENT_RESCHEDULED, appointment.getId(),</span>
+<span class="fc" id="L166">                &quot;Cita &quot; + appointment.getCode() + &quot; de &quot; + AuditFormats.patient(appointment.getPatient())</span>
+<span class="fc" id="L167">                        + &quot; reprogramada del &quot; + AuditFormats.slot(previousSlot) + &quot; al &quot; + AuditFormats.slot(newSlot)</span>
+<span class="fc" id="L168">                        + &quot; (reprogramación n.º &quot; + appointment.getRescheduleCount() + &quot;)&quot;);</span>
+<span class="fc" id="L169">        publish(notificationService.scheduleForReschedule(appointment));</span>
+
+<span class="fc" id="L171">        logger.info(&quot;Cita {} reprogramada del cupo {} al cupo {}&quot;, appointment.getCode(), previousSlot.getId(), newSlot.getId());</span>
+<span class="fc" id="L172">        return AppointmentResponse.from(appointment, clock.getZone());</span>
+    }
+
+    /**
+     * Anula una cita reservada y libera su cupo (RF-10).
+     */
+    @Transactional
+    public AppointmentResponse cancel(Long appointmentId, String reason) {
+<span class="fc" id="L180">        Appointment appointment = appointmentRepository.findDetailById(appointmentId)</span>
+<span class="fc" id="L181">                .orElseThrow(AppointmentService::appointmentNotFound);</span>
+<span class="fc" id="L182">        validateModifiable(appointment);</span>
+
+<span class="fc" id="L184">        slotRepository.release(appointment.getSlot().getId());</span>
+<span class="fc" id="L185">        AppUser actor = currentUserService.current().orElse(null);</span>
+<span class="fc" id="L186">        Instant now = Instant.now(clock);</span>
+<span class="fc" id="L187">        appointment.cancel(now);</span>
+<span class="pc bpc" id="L188" title="1 of 4 branches missed.">        String detail = reason == null || reason.isBlank() ? null : reason.trim();</span>
+<span class="fc" id="L189">        appointmentHistoryRepository.save(AppointmentHistory.record(appointment, AppointmentEvent.CANCELLATION,</span>
+<span class="fc" id="L190">                AppointmentStatus.BOOKED, AppointmentStatus.CANCELLED, appointment.getSlot(), null, actor, detail,</span>
+                now));
+<span class="fc" id="L192">        auditService.record(actor, AuditAction.APPOINTMENT_CANCELLED, appointment.getId(),</span>
+<span class="fc" id="L193">                &quot;Cita &quot; + appointment.getCode() + &quot; de &quot; + AuditFormats.patient(appointment.getPatient())</span>
+<span class="fc" id="L194">                        + &quot; anulada; se liberó el horario del &quot; + AuditFormats.slot(appointment.getSlot())</span>
+<span class="fc bfc" id="L195" title="All 2 branches covered.">                        + (detail == null ? &quot;&quot; : &quot;. Motivo: &quot; + detail));</span>
+<span class="fc" id="L196">        publish(notificationService.scheduleForCancellation(appointment));</span>
+
+<span class="fc" id="L198">        logger.info(&quot;Cita {} anulada; cupo {} liberado&quot;, appointment.getCode(), appointment.getSlot().getId());</span>
+<span class="fc" id="L199">        return AppointmentResponse.from(appointment, clock.getZone());</span>
+    }
+
+    private PatientInsurance resolveInsurance(Patient patient, Long patientInsuranceId) {
+<span class="pc bpc" id="L203" title="1 of 2 branches missed.">        if (patientInsuranceId == null) {</span>
+<span class="fc" id="L204">            return null;</span>
+        }
+<span class="nc" id="L206">        PatientInsurance insurance = patientInsuranceRepository.findById(patientInsuranceId)</span>
+<span class="nc" id="L207">                .filter(pi -&gt; pi.getPatient().getId().equals(patient.getId()))</span>
+<span class="nc" id="L208">                .orElseThrow(() -&gt; BusinessException.ruleViolated(ErrorCodes.COVERAGE_NOT_ACTIVE,</span>
+                        &quot;El seguro indicado no está asociado a tu perfil. Actualiza tu seguro o elige atención particular.&quot;));
+<span class="nc bnc" id="L210" title="All 2 branches missed.">        if (!insurance.isActiveOn(LocalDate.now(clock))) {</span>
+<span class="nc" id="L211">            throw BusinessException.ruleViolated(ErrorCodes.COVERAGE_NOT_ACTIVE,</span>
+                    &quot;Tu cobertura no está vigente. Puedes continuar como atención particular o actualizar tu seguro.&quot;);
+        }
+<span class="nc" id="L214">        return insurance;</span>
+    }
+
+    private void validateFutureSlot(Slot slot) {
+<span class="fc bfc" id="L218" title="All 2 branches covered.">        if (!slot.getStart().isAfter(LocalDateTime.now(clock))) {</span>
+<span class="fc" id="L219">            throw BusinessException.conflict(ErrorCodes.SLOT_NOT_AVAILABLE,</span>
+                    &quot;Ese horario ya no está disponible. Elige otro horario.&quot;);
+        }
+<span class="fc" id="L222">    }</span>
+
+    private void validateNoOverlap(Long patientId, Slot slot, long excludedAppointmentId) {
+<span class="fc bfc" id="L225" title="All 2 branches covered.">        if (appointmentRepository.existsOverlap(patientId, AppointmentStatus.BOOKED, excludedAppointmentId,</span>
+<span class="fc" id="L226">                slot.getDate(), slot.getStartTime(), slot.getEndTime())) {</span>
+<span class="fc" id="L227">            throw BusinessException.conflict(ErrorCodes.DUPLICATE_APPOINTMENT,</span>
+                    &quot;Ya tienes una cita reservada en ese horario. Elige otro horario o revisa tus citas.&quot;);
+        }
+<span class="fc" id="L230">    }</span>
+
+    private void validateModifiable(Appointment appointment) {
+<span class="fc bfc" id="L233" title="All 2 branches covered.">        boolean upcoming = appointment.getStatus() == AppointmentStatus.BOOKED</span>
+<span class="pc bpc" id="L234" title="1 of 2 branches missed.">                &amp;&amp; appointment.getSlot().getStart().isAfter(LocalDateTime.now(clock));</span>
+<span class="fc bfc" id="L235" title="All 2 branches covered.">        if (!upcoming) {</span>
+<span class="fc" id="L236">            throw BusinessException.ruleViolated(ErrorCodes.APPOINTMENT_NOT_MODIFIABLE,</span>
+                    &quot;Esta cita ya no se puede modificar porque fue anulada, ya fue atendida o su horario ya pasó.&quot;);
+        }
+<span class="fc" id="L239">    }</span>
+
+    /**
+     * Toma el cupo con una actualización condicional: si otra reserva simultánea se adelantó,
+     * no se actualiza ninguna fila y la solicitud se rechaza (RF-07).
+     */
+    private void takeSlot(Long slotId) {
+        int updatedRows;
+        try {
+<span class="fc" id="L248">            updatedRows = slotRepository.take(slotId);</span>
+<span class="nc" id="L249">        } catch (ConcurrencyFailureException ex) {</span>
+<span class="nc" id="L250">            logger.warn(&quot;Bloqueo concurrente al tomar el cupo {}: {}&quot;, slotId, ex.getMessage());</span>
+<span class="nc" id="L251">            updatedRows = 0;</span>
+<span class="fc" id="L252">        }</span>
+<span class="fc bfc" id="L253" title="All 2 branches covered.">        if (updatedRows == 0) {</span>
+<span class="fc" id="L254">            throw BusinessException.conflict(ErrorCodes.SLOT_NOT_AVAILABLE,</span>
+                    &quot;Ese horario acaba de ser reservado por otra persona. Elige otro horario disponible.&quot;);
+        }
+<span class="fc" id="L257">    }</span>
+
+    /** Canal en forma legible para la auditoría, sin nombres técnicos (RNF-06). */
+    private static String describe(BookingChannel channel) {
+<span class="fc bfc" id="L261" title="All 2 branches covered.">        return channel == BookingChannel.KIOSK ? &quot;desde el kiosko&quot; : &quot;por admisión&quot;;</span>
+    }
+
+    private void publish(List&lt;Long&gt; notificationIds) {
+<span class="pc bpc" id="L265" title="1 of 2 branches missed.">        if (!notificationIds.isEmpty()) {</span>
+<span class="fc" id="L266">            eventPublisher.publishEvent(new NotificationsToSendEvent(notificationIds));</span>
+        }
+<span class="fc" id="L268">    }</span>
+
+    private static BusinessException patientNotFound() {
+<span class="nc" id="L271">        return BusinessException.notFound(ErrorCodes.PATIENT_NOT_FOUND,</span>
+                &quot;No encontramos al paciente. Vuelve a identificarte con tu documento.&quot;);
+    }
+
+    private static BusinessException appointmentNotFound() {
+<span class="nc" id="L276">        return BusinessException.notFound(ErrorCodes.APPOINTMENT_NOT_FOUND,</span>
+                &quot;No encontramos la cita. Revisa tus citas vigentes.&quot;);
+    }
+
+    private static BusinessException slotNotFound() {
+<span class="nc" id="L281">        return BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND,</span>
+                &quot;El horario seleccionado no existe. Vuelve a consultar la disponibilidad.&quot;);
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

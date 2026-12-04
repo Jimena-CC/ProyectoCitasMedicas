@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>NotificationService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.notification</a> &gt; <span class="el_source">NotificationService.java</span></div><h1>NotificationService.java</h1><pre class="source lang-java linenums">package com.medicitas.api.notification;
+
+import com.medicitas.api.appointment.Appointment;
+import com.medicitas.api.appointment.AppointmentRepository;
+import com.medicitas.api.appointment.AppointmentStatus;
+import com.medicitas.api.common.BusinessException;
+import com.medicitas.api.common.ErrorCodes;
+import com.medicitas.api.patient.Patient;
+import com.medicitas.api.schedule.Slot;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Programa y envía las confirmaciones y recordatorios de las citas (RF-11 a RF-14, proceso 07).
+ */
+@Service
+public class NotificationService {
+
+<span class="fc" id="L30">    private static final Logger logger = LoggerFactory.getLogger(NotificationService.class);</span>
+
+<span class="fc" id="L32">    private static final Locale ES_PE = Locale.forLanguageTag(&quot;es-PE&quot;);</span>
+<span class="fc" id="L33">    private static final DateTimeFormatter MESSAGE_DATE = DateTimeFormatter.ofPattern(&quot;EEEE d 'de' MMMM&quot;, ES_PE);</span>
+<span class="fc" id="L34">    private static final DateTimeFormatter MESSAGE_TIME = DateTimeFormatter.ofPattern(&quot;HH:mm&quot;, ES_PE);</span>
+
+    private final NotificationRepository notificationRepository;
+    private final AppointmentRepository appointmentRepository;
+    private final MessagingClient messagingClient;
+    private final MessagingProperties properties;
+    private final Clock clock;
+
+    public NotificationService(NotificationRepository notificationRepository, AppointmentRepository appointmentRepository,
+<span class="fc" id="L43">                               MessagingClient messagingClient, MessagingProperties properties, Clock clock) {</span>
+<span class="fc" id="L44">        this.notificationRepository = notificationRepository;</span>
+<span class="fc" id="L45">        this.appointmentRepository = appointmentRepository;</span>
+<span class="fc" id="L46">        this.messagingClient = messagingClient;</span>
+<span class="fc" id="L47">        this.properties = properties;</span>
+<span class="fc" id="L48">        this.clock = clock;</span>
+<span class="fc" id="L49">    }</span>
+
+    /**
+     * Confirmación inmediata por correo y recordatorio por SMS antes de la cita.
+     *
+     * @return ids de las notificaciones que deben enviarse ya
+     */
+    @Transactional
+    public List&lt;Long&gt; scheduleForBooking(Appointment appointment) {
+<span class="pc bpc" id="L58" title="1 of 2 branches missed.">        if (!appointment.getPatient().isAcceptsNotifications()) {</span>
+<span class="nc" id="L59">            return List.of();</span>
+        }
+<span class="fc" id="L61">        Instant now = Instant.now(clock);</span>
+<span class="fc" id="L62">        List&lt;Notification&gt; created = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L63">        created.add(Notification.create(appointment, NotificationType.CONFIRMATION, NotificationChannel.EMAIL,</span>
+<span class="fc" id="L64">                appointment.getPatient().getEmail(), now));</span>
+<span class="fc" id="L65">        created.add(reminder(appointment, now));</span>
+<span class="fc" id="L66">        return saveAndCollectImmediate(created, now);</span>
+    }
+
+    @Transactional
+    public List&lt;Long&gt; scheduleForReschedule(Appointment appointment) {
+<span class="fc" id="L71">        cancelPendingReminders(appointment);</span>
+<span class="pc bpc" id="L72" title="1 of 2 branches missed.">        if (!appointment.getPatient().isAcceptsNotifications()) {</span>
+<span class="nc" id="L73">            return List.of();</span>
+        }
+<span class="fc" id="L75">        Instant now = Instant.now(clock);</span>
+<span class="fc" id="L76">        List&lt;Notification&gt; created = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L77">        created.add(Notification.create(appointment, NotificationType.RESCHEDULE, NotificationChannel.EMAIL,</span>
+<span class="fc" id="L78">                appointment.getPatient().getEmail(), now));</span>
+<span class="fc" id="L79">        created.add(reminder(appointment, now));</span>
+<span class="fc" id="L80">        return saveAndCollectImmediate(created, now);</span>
+    }
+
+    @Transactional
+    public List&lt;Long&gt; scheduleForCancellation(Appointment appointment) {
+<span class="fc" id="L85">        cancelPendingReminders(appointment);</span>
+<span class="pc bpc" id="L86" title="1 of 2 branches missed.">        if (!appointment.getPatient().isAcceptsNotifications()) {</span>
+<span class="nc" id="L87">            return List.of();</span>
+        }
+<span class="fc" id="L89">        Instant now = Instant.now(clock);</span>
+<span class="fc" id="L90">        return saveAndCollectImmediate(List.of(Notification.create(appointment, NotificationType.CANCELLATION,</span>
+<span class="fc" id="L91">                NotificationChannel.EMAIL, appointment.getPatient().getEmail(), now)), now);</span>
+    }
+
+    /**
+     * Intenta entregar una notificación pendiente. Un fallo del proveedor solo afecta a la notificación,
+     * nunca al estado de la cita (RF-14).
+     */
+    @Transactional
+    public void send(Long notificationId) {
+<span class="fc" id="L100">        Notification notification = notificationRepository.findDetailById(notificationId).orElse(null);</span>
+<span class="pc bpc" id="L101" title="1 of 4 branches missed.">        if (notification == null || notification.getStatus() != NotificationStatus.PENDING) {</span>
+<span class="fc" id="L102">            return;</span>
+        }
+<span class="fc" id="L104">        Appointment appointment = notification.getAppointment();</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        if (notification.getType() != NotificationType.CANCELLATION</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">                &amp;&amp; appointment.getStatus() != AppointmentStatus.BOOKED) {</span>
+<span class="fc" id="L107">            notification.cancel();</span>
+<span class="fc" id="L108">            logger.info(&quot;Notificación {} cancelada: la cita {} ya no está reservada&quot;, notificationId, appointment.getCode());</span>
+<span class="fc" id="L109">            return;</span>
+        }
+
+<span class="fc" id="L112">        Instant now = Instant.now(clock);</span>
+        try {
+<span class="fc" id="L114">            String messageId = messagingClient.send(composeMessage(notification));</span>
+<span class="fc" id="L115">            notification.markSent(now, messageId);</span>
+<span class="fc" id="L116">        } catch (MessagingException | RuntimeException ex) {</span>
+<span class="fc" id="L117">            notification.recordFailure(now, ex.getMessage(), properties.maxAttempts(),</span>
+<span class="fc" id="L118">                    Duration.ofMinutes(properties.retryMinutes()));</span>
+<span class="fc" id="L119">            logger.warn(&quot;No se pudo enviar la notificación {} (intento {} de {}): {}&quot;, notificationId,</span>
+<span class="fc" id="L120">                    notification.getAttempts(), properties.maxAttempts(), ex.getMessage());</span>
+<span class="fc" id="L121">        }</span>
+<span class="fc" id="L122">    }</span>
+
+    @Transactional(readOnly = true)
+    public List&lt;Long&gt; duePendingIds() {
+<span class="nc" id="L126">        return notificationRepository.findIdsByStatusScheduledUntil(NotificationStatus.PENDING, Instant.now(clock));</span>
+    }
+
+    @Transactional(readOnly = true)
+    public List&lt;NotificationResponse&gt; listByAppointment(Long appointmentId) {
+<span class="pc bpc" id="L131" title="1 of 2 branches missed.">        if (!appointmentRepository.existsById(appointmentId)) {</span>
+<span class="nc" id="L132">            throw BusinessException.notFound(ErrorCodes.APPOINTMENT_NOT_FOUND,</span>
+                    &quot;No encontramos la cita. Revisa tus citas vigentes.&quot;);
+        }
+<span class="fc" id="L135">        ZoneId zone = clock.getZone();</span>
+<span class="fc" id="L136">        return notificationRepository.findByAppointmentIdOrderByScheduledForAscIdAsc(appointmentId).stream()</span>
+<span class="fc" id="L137">                .map(n -&gt; new NotificationResponse(n.getType(), n.getChannel(), n.getStatus(),</span>
+<span class="fc" id="L138">                        n.getScheduledFor().atZone(zone).toOffsetDateTime(),</span>
+<span class="pc bpc" id="L139" title="1 of 2 branches missed.">                        n.getSentAt() == null ? null : n.getSentAt().atZone(zone).toOffsetDateTime(),</span>
+<span class="fc" id="L140">                        n.getAttempts()))</span>
+<span class="fc" id="L141">                .toList();</span>
+    }
+
+    private Notification reminder(Appointment appointment, Instant now) {
+<span class="fc" id="L145">        Instant scheduled = appointment.getSlot().startAt(clock.getZone())</span>
+<span class="fc" id="L146">                .minus(Duration.ofHours(properties.reminderHoursAhead()));</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        if (scheduled.isBefore(now)) {</span>
+<span class="fc" id="L148">            scheduled = now;</span>
+        }
+<span class="fc" id="L150">        return Notification.create(appointment, NotificationType.REMINDER, NotificationChannel.SMS,</span>
+<span class="fc" id="L151">                appointment.getPatient().getPhone(), scheduled);</span>
+    }
+
+    private void cancelPendingReminders(Appointment appointment) {
+<span class="fc" id="L155">        int cancelled = notificationRepository.cancelPending(appointment.getId(), NotificationType.REMINDER,</span>
+                NotificationStatus.PENDING, NotificationStatus.CANCELLED);
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        if (cancelled &gt; 0) {</span>
+<span class="fc" id="L158">            logger.info(&quot;{} recordatorio(s) pendiente(s) cancelado(s) para la cita {}&quot;, cancelled, appointment.getCode());</span>
+        }
+<span class="fc" id="L160">    }</span>
+
+    private List&lt;Long&gt; saveAndCollectImmediate(List&lt;Notification&gt; created, Instant now) {
+<span class="fc" id="L163">        notificationRepository.saveAll(created);</span>
+<span class="fc" id="L164">        return created.stream()</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">                .filter(notification -&gt; !notification.getScheduledFor().isAfter(now))</span>
+<span class="fc" id="L166">                .map(Notification::getId)</span>
+<span class="fc" id="L167">                .toList();</span>
+    }
+
+    private OutgoingMessage composeMessage(Notification notification) {
+<span class="fc" id="L171">        Appointment appointment = notification.getAppointment();</span>
+<span class="fc" id="L172">        Slot slot = appointment.getSlot();</span>
+<span class="fc" id="L173">        Patient patient = appointment.getPatient();</span>
+<span class="fc" id="L174">        String appointmentDetail = &quot;%s con %s el %s a las %s en %s, %s&quot;.formatted(</span>
+<span class="fc" id="L175">                slot.getDoctor().getSpecialty().getName(), slot.getDoctor().getFullName(),</span>
+<span class="fc" id="L176">                MESSAGE_DATE.format(slot.getDate()), MESSAGE_TIME.format(slot.getStartTime()),</span>
+<span class="fc" id="L177">                slot.getLocation().getName(), slot.getRoom());</span>
+
+<span class="fc bfc" id="L179" title="All 4 branches covered.">        String subject = switch (notification.getType()) {</span>
+<span class="fc" id="L180">            case CONFIRMATION -&gt; &quot;Tu cita &quot; + appointment.getCode() + &quot; está confirmada&quot;;</span>
+<span class="fc" id="L181">            case REMINDER -&gt; &quot;Recordatorio de tu cita &quot; + appointment.getCode();</span>
+<span class="fc" id="L182">            case RESCHEDULE -&gt; &quot;Tu cita &quot; + appointment.getCode() + &quot; fue reprogramada&quot;;</span>
+<span class="fc" id="L183">            case CANCELLATION -&gt; &quot;Tu cita &quot; + appointment.getCode() + &quot; fue anulada&quot;;</span>
+        };
+<span class="fc bfc" id="L185" title="All 3 branches covered.">        String body = switch (notification.getType()) {</span>
+<span class="fc" id="L186">            case CONFIRMATION, RESCHEDULE -&gt; &quot;Hola %s: tu cita de %s. Llega 15 minutos antes con tu documento.&quot;</span>
+<span class="fc" id="L187">                    .formatted(patient.getFirstNames(), appointmentDetail);</span>
+<span class="fc" id="L188">            case REMINDER -&gt; &quot;MediCitas Anglo: %s, te esperamos para tu cita de %s.&quot;</span>
+<span class="fc" id="L189">                    .formatted(patient.getFirstNames(), appointmentDetail);</span>
+<span class="fc" id="L190">            case CANCELLATION -&gt; &quot;Hola %s: anulamos tu cita de %s. Puedes reservar un nuevo horario en el kiosko.&quot;</span>
+<span class="fc" id="L191">                    .formatted(patient.getFirstNames(), appointmentDetail);</span>
+        };
+<span class="fc" id="L193">        return new OutgoingMessage(notification.getChannel(), notification.getDestination(), subject, body);</span>
+    }
+
+    // Issue #45: módulos de médico y admisión
+    /**
+     * Cancela toda notificación pendiente de una cita cuya atención ya concluyó (asistencia o inasistencia
+     * registrada): un recordatorio o una confirmación que aún no salió ya no tiene sentido.
+     *
+     * @param appointment cita con asistencia registrada
+     * @return cantidad de notificaciones canceladas
+     */
+    @Transactional
+    public int cancelPendingForAttendance(Appointment appointment) {
+<span class="fc" id="L206">        int cancelled = notificationRepository.cancelAllPending(appointment.getId(), NotificationStatus.PENDING,</span>
+                NotificationStatus.CANCELLED);
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        if (cancelled &gt; 0) {</span>
+<span class="fc" id="L209">            logger.info(&quot;{} notificación(es) pendiente(s) cancelada(s) para la cita {} al registrar su asistencia&quot;,</span>
+<span class="fc" id="L210">                    cancelled, appointment.getCode());</span>
+        }
+<span class="fc" id="L212">        return cancelled;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

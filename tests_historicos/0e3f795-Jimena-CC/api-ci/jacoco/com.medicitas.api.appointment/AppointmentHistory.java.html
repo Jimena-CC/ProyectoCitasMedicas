@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AppointmentHistory.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.appointment</a> &gt; <span class="el_source">AppointmentHistory.java</span></div><h1>AppointmentHistory.java</h1><pre class="source lang-java linenums">package com.medicitas.api.appointment;
+
+import com.medicitas.api.schedule.Slot;
+import com.medicitas.api.security.AppUser;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+
+import java.time.Instant;
+
+/**
+ * Traza de cada evento de una cita. {@code user} es nulo cuando actúa el paciente desde el kiosko.
+ */
+@Entity
+@Table(name = &quot;appointment_history&quot;)
+public class AppointmentHistory {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = &quot;id&quot;)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = &quot;appointment_id&quot;, nullable = false)
+    private Appointment appointment;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = &quot;event&quot;, nullable = false, length = 15)
+    private AppointmentEvent event;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = &quot;previous_status&quot;, length = 12)
+    private AppointmentStatus previousStatus;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = &quot;new_status&quot;, nullable = false, length = 12)
+    private AppointmentStatus newStatus;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = &quot;previous_slot_id&quot;)
+    private Slot previousSlot;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = &quot;new_slot_id&quot;)
+    private Slot newSlot;
+
+    /** Usuario del personal que realizó la operación; nulo para el kiosko. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = &quot;user_id&quot;)
+    private AppUser user;
+
+    @Column(name = &quot;detail&quot;, length = 250)
+    private String detail;
+
+    @Column(name = &quot;event_at&quot;, nullable = false)
+    private Instant eventAt;
+
+    @Column(name = &quot;traceparent&quot;, length = 55)
+    private String traceparent;
+
+<span class="fc" id="L69">    protected AppointmentHistory() {</span>
+<span class="fc" id="L70">    }</span>
+
+    /**
+     * Crea la traza de un evento.
+     *
+     * @param appointment    cita afectada
+     * @param event          tipo de evento
+     * @param previousStatus estado anterior, nulo en la reserva
+     * @param newStatus      estado resultante
+     * @param previousSlot   cupo anterior, nulo en la reserva
+     * @param newSlot        cupo resultante, nulo en la anulación
+     * @param user           usuario del personal responsable, o {@code null} si actuó el paciente desde el kiosko
+     * @param detail         detalle libre, por ejemplo el motivo de anulación
+     * @param eventAt        instante del evento
+     * @return la traza lista para guardar
+     */
+    public static AppointmentHistory record(Appointment appointment, AppointmentEvent event,
+                                            AppointmentStatus previousStatus, AppointmentStatus newStatus,
+                                            Slot previousSlot, Slot newSlot, AppUser user, String detail,
+                                            Instant eventAt) {
+<span class="fc" id="L90">        AppointmentHistory history = new AppointmentHistory();</span>
+<span class="fc" id="L91">        history.appointment = appointment;</span>
+<span class="fc" id="L92">        history.event = event;</span>
+<span class="fc" id="L93">        history.previousStatus = previousStatus;</span>
+<span class="fc" id="L94">        history.newStatus = newStatus;</span>
+<span class="fc" id="L95">        history.previousSlot = previousSlot;</span>
+<span class="fc" id="L96">        history.newSlot = newSlot;</span>
+<span class="fc" id="L97">        history.user = user;</span>
+<span class="fc" id="L98">        history.detail = detail;</span>
+<span class="fc" id="L99">        history.eventAt = eventAt;</span>
+<span class="fc" id="L100">        var span = io.opentelemetry.api.trace.Span.current().getSpanContext();</span>
+<span class="pc bpc" id="L101" title="1 of 2 branches missed.">        if (span.isValid()) history.traceparent = &quot;00-&quot; + span.getTraceId() + &quot;-&quot; + span.getSpanId() + &quot;-&quot; + span.getTraceFlags().asHex();</span>
+<span class="fc" id="L102">        return history;</span>
+    }
+
+    public Long getId() {
+<span class="nc" id="L106">        return id;</span>
+    }
+
+    public Appointment getAppointment() {
+<span class="nc" id="L110">        return appointment;</span>
+    }
+
+    public AppointmentEvent getEvent() {
+<span class="fc" id="L114">        return event;</span>
+    }
+
+    public AppointmentStatus getPreviousStatus() {
+<span class="fc" id="L118">        return previousStatus;</span>
+    }
+
+    public AppointmentStatus getNewStatus() {
+<span class="fc" id="L122">        return newStatus;</span>
+    }
+
+    public Slot getPreviousSlot() {
+<span class="nc" id="L126">        return previousSlot;</span>
+    }
+
+    public Slot getNewSlot() {
+<span class="nc" id="L130">        return newSlot;</span>
+    }
+
+    public AppUser getUser() {
+<span class="fc" id="L134">        return user;</span>
+    }
+
+    public String getDetail() {
+<span class="fc" id="L138">        return detail;</span>
+    }
+
+    public Instant getEventAt() {
+<span class="nc" id="L142">        return eventAt;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

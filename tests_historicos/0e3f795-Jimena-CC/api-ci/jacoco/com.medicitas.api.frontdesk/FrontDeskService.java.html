@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FrontDeskService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.frontdesk</a> &gt; <span class="el_source">FrontDeskService.java</span></div><h1>FrontDeskService.java</h1><pre class="source lang-java linenums">package com.medicitas.api.frontdesk;
+
+import com.medicitas.api.appointment.AppointmentDtos.AppointmentRequest;
+import com.medicitas.api.appointment.AppointmentDtos.AppointmentResponse;
+import com.medicitas.api.appointment.AppointmentDtos.BookingResult;
+import com.medicitas.api.appointment.AppointmentDtos.RescheduleRequest;
+import com.medicitas.api.appointment.AppointmentService;
+import com.medicitas.api.common.BusinessException;
+import com.medicitas.api.common.ErrorCodes;
+import com.medicitas.api.frontdesk.FrontDeskDtos.CoverageValidation;
+import com.medicitas.api.frontdesk.FrontDeskDtos.InsuranceValidationResponse;
+import com.medicitas.api.patient.DocumentType;
+import com.medicitas.api.patient.PatientDtos.InsuranceRequest;
+import com.medicitas.api.patient.PatientDtos.PatientRequest;
+import com.medicitas.api.patient.PatientDtos.PatientResponse;
+import com.medicitas.api.patient.PatientInsurance;
+import com.medicitas.api.patient.PatientInsuranceRepository;
+import com.medicitas.api.patient.PatientRepository;
+import com.medicitas.api.patient.PatientService;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Operaciones de ventanilla (CU-013 a CU-017; RF-22 a RF-26). Reutiliza las reglas del kiosko:
+ * {@link PatientService} para pacientes y seguros y {@link AppointmentService} para citas, que ya atribuye
+ * cada operación al usuario autenticado en el historial y la auditoría y reserva con canal {@code FRONT_DESK}.
+ */
+@Service
+public class FrontDeskService {
+
+    private static final String VALID_MESSAGE = &quot;El paciente tiene una cobertura vigente. Puedes reservar con ese seguro.&quot;;
+    private static final String SELF_PAY_MESSAGE =
+            &quot;El paciente no tiene una cobertura vigente. Puede atenderse como particular o actualizar su seguro.&quot;;
+    private static final String NO_INSURANCE_MESSAGE =
+            &quot;El paciente no tiene ningún seguro registrado. Puede atenderse como particular o asociar un seguro.&quot;;
+
+    private final PatientService patientService;
+    private final AppointmentService appointmentService;
+    private final PatientRepository patientRepository;
+    private final PatientInsuranceRepository patientInsuranceRepository;
+    private final Clock clock;
+
+    public FrontDeskService(PatientService patientService, AppointmentService appointmentService,
+                            PatientRepository patientRepository, PatientInsuranceRepository patientInsuranceRepository,
+<span class="fc" id="L51">                            Clock clock) {</span>
+<span class="fc" id="L52">        this.patientService = patientService;</span>
+<span class="fc" id="L53">        this.appointmentService = appointmentService;</span>
+<span class="fc" id="L54">        this.patientRepository = patientRepository;</span>
+<span class="fc" id="L55">        this.patientInsuranceRepository = patientInsuranceRepository;</span>
+<span class="fc" id="L56">        this.clock = clock;</span>
+<span class="fc" id="L57">    }</span>
+
+    /**
+     * Busca un paciente por documento (CU-013).
+     *
+     * @param documentType   tipo de documento
+     * @param documentNumber número de documento
+     * @return el paciente con su cobertura vigente
+     * @throws BusinessException {@code 404 PATIENT_NOT_FOUND} si no existe
+     */
+    @Transactional(readOnly = true)
+    public PatientResponse searchPatient(DocumentType documentType, String documentNumber) {
+<span class="fc" id="L69">        return patientService.findByDocument(documentType, documentNumber);</span>
+    }
+
+    /**
+     * Registra un paciente con las mismas validaciones del kiosko (RF-01).
+     *
+     * @param request datos del paciente
+     * @return el paciente creado
+     */
+    @Transactional
+    public PatientResponse registerPatient(PatientRequest request) {
+<span class="fc" id="L80">        return patientService.register(request);</span>
+    }
+
+    /**
+     * Valida la aseguradora del paciente (CU-014): lista todas sus coberturas e indica cuáles están activas y
+     * vigentes a la fecha de hoy. Si ninguna lo está, el mensaje indica que puede atenderse como particular.
+     *
+     * @param patientId paciente
+     * @return el resultado de la validación
+     * @throws BusinessException {@code 404 PATIENT_NOT_FOUND} si el paciente no existe
+     */
+    @Transactional(readOnly = true)
+    public InsuranceValidationResponse validateInsurance(Long patientId) {
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        if (!patientRepository.existsById(patientId)) {</span>
+<span class="fc" id="L94">            throw BusinessException.notFound(ErrorCodes.PATIENT_NOT_FOUND,</span>
+                    &quot;No encontramos al paciente. Búscalo nuevamente por su documento.&quot;);
+        }
+<span class="fc" id="L97">        LocalDate today = LocalDate.now(clock);</span>
+<span class="fc" id="L98">        List&lt;CoverageValidation&gt; coverages = patientInsuranceRepository.findByPatientId(patientId).stream()</span>
+<span class="fc" id="L99">                .map(insurance -&gt; CoverageValidation.of(insurance, today))</span>
+<span class="fc" id="L100">                .sorted(Comparator.comparing(CoverageValidation::valid).reversed()</span>
+<span class="fc" id="L101">                        .thenComparing(CoverageValidation::patientInsuranceId, Comparator.reverseOrder()))</span>
+<span class="fc" id="L102">                .toList();</span>
+<span class="fc" id="L103">        boolean valid = coverages.stream().anyMatch(CoverageValidation::valid);</span>
+<span class="fc bfc" id="L104" title="All 4 branches covered.">        String message = valid ? VALID_MESSAGE : coverages.isEmpty() ? NO_INSURANCE_MESSAGE : SELF_PAY_MESSAGE;</span>
+<span class="fc" id="L105">        return new InsuranceValidationResponse(patientId, valid, message, coverages);</span>
+    }
+
+    /**
+     * Asocia o actualiza el seguro del paciente, o lo deja como particular (RF-03).
+     *
+     * @param patientId paciente
+     * @param request   plan elegido y número de póliza
+     * @return el paciente con su cobertura vigente
+     */
+    @Transactional
+    public PatientResponse updateInsurance(Long patientId, InsuranceRequest request) {
+<span class="fc" id="L117">        return patientService.updateInsurance(patientId, request);</span>
+    }
+
+    /**
+     * Citas del paciente.
+     *
+     * @param patientId    paciente
+     * @param onlyUpcoming {@code true} para solo las reservadas y futuras
+     * @return las citas
+     */
+    @Transactional(readOnly = true)
+    public List&lt;AppointmentResponse&gt; listAppointments(Long patientId, boolean onlyUpcoming) {
+<span class="fc" id="L129">        return appointmentService.listByPatient(patientId, onlyUpcoming);</span>
+    }
+
+    /**
+     * Reserva desde ventanilla (CU-015). Como hay usuario autenticado, {@link AppointmentService} registra
+     * el canal {@code FRONT_DESK} y atribuye la operación al usuario; aplica RF-07 y RF-08.
+     *
+     * @param request        datos de la reserva
+     * @param idempotencyKey clave del intento
+     * @return la cita y si fue creada en esta llamada
+     */
+    @Transactional
+    public BookingResult book(AppointmentRequest request, UUID idempotencyKey) {
+<span class="fc" id="L142">        return appointmentService.book(request, idempotencyKey);</span>
+    }
+
+    /**
+     * Reprograma una cita desde ventanilla (CU-016).
+     *
+     * @param appointmentId cita
+     * @param request       nuevo cupo
+     * @return la cita actualizada
+     */
+    @Transactional
+    public AppointmentResponse reschedule(Long appointmentId, RescheduleRequest request) {
+<span class="fc" id="L154">        return appointmentService.reschedule(appointmentId, request);</span>
+    }
+
+    /**
+     * Anula una cita desde ventanilla con motivo obligatorio (CU-016).
+     *
+     * @param appointmentId cita
+     * @param reason        motivo de la anulación
+     * @return la cita anulada
+     */
+    @Transactional
+    public AppointmentResponse cancel(Long appointmentId, String reason) {
+<span class="fc" id="L166">        return appointmentService.cancel(appointmentId, reason);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

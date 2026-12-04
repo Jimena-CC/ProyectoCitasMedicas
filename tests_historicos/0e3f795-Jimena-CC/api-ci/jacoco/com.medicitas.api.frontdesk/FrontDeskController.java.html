@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FrontDeskController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.frontdesk</a> &gt; <span class="el_source">FrontDeskController.java</span></div><h1>FrontDeskController.java</h1><pre class="source lang-java linenums">package com.medicitas.api.frontdesk;
+
+import com.medicitas.api.appointment.AppointmentDtos.AppointmentRequest;
+import com.medicitas.api.appointment.AppointmentDtos.AppointmentResponse;
+import com.medicitas.api.appointment.AppointmentDtos.BookingResult;
+import com.medicitas.api.appointment.AppointmentDtos.RescheduleRequest;
+import com.medicitas.api.frontdesk.FrontDeskDtos.FrontDeskCancellationRequest;
+import com.medicitas.api.frontdesk.FrontDeskDtos.InsuranceValidationResponse;
+import com.medicitas.api.patient.DocumentType;
+import com.medicitas.api.patient.PatientDtos.InsuranceRequest;
+import com.medicitas.api.patient.PatientDtos.PatientRequest;
+import com.medicitas.api.patient.PatientDtos.PatientResponse;
+import com.medicitas.api.security.ClinicSecurityScheme;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.net.URI;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Ventanilla de admisión (roles {@code FRONT_DESK} y {@code ADMIN}): pacientes, seguros y citas en nombre
+ * del paciente. La disponibilidad se consulta con el endpoint público {@code GET /api/v1/availability}.
+ */
+@RestController
+@RequestMapping(&quot;/api/v1/front-desk&quot;)
+@Tag(name = &quot;Admisión&quot;, description = &quot;Búsqueda y registro de pacientes, validación de seguro y citas desde ventanilla&quot;)
+@SecurityRequirement(name = ClinicSecurityScheme.BEARER)
+public class FrontDeskController {
+
+    private final FrontDeskService frontDeskService;
+
+<span class="fc" id="L47">    public FrontDeskController(FrontDeskService frontDeskService) {</span>
+<span class="fc" id="L48">        this.frontDeskService = frontDeskService;</span>
+<span class="fc" id="L49">    }</span>
+
+    /**
+     * Busca un paciente por documento.
+     *
+     * @param documentType   tipo de documento
+     * @param documentNumber número de documento
+     * @return el paciente con su cobertura vigente
+     */
+    @GetMapping(&quot;/patients&quot;)
+    @Operation(summary = &quot;Buscar un paciente por documento (CU-013)&quot;)
+    public PatientResponse searchPatient(@RequestParam DocumentType documentType,
+                                        @RequestParam String documentNumber) {
+<span class="fc" id="L62">        return frontDeskService.searchPatient(documentType, documentNumber);</span>
+    }
+
+    /**
+     * Registra un paciente nuevo.
+     *
+     * @param request datos del paciente
+     * @return {@code 201} con el paciente creado
+     */
+    @PostMapping(&quot;/patients&quot;)
+    @Operation(summary = &quot;Registrar un paciente desde ventanilla, con las validaciones del kiosko (RF-01)&quot;)
+    public ResponseEntity&lt;PatientResponse&gt; registerPatient(@Valid @RequestBody PatientRequest request) {
+<span class="fc" id="L74">        PatientResponse patient = frontDeskService.registerPatient(request);</span>
+<span class="fc" id="L75">        return ResponseEntity.created(URI.create(&quot;/api/v1/front-desk/patients/&quot; + patient.id())).body(patient);</span>
+    }
+
+    /**
+     * Valida la aseguradora del paciente.
+     *
+     * @param id paciente
+     * @return sus coberturas con el resultado de la validación
+     */
+    @GetMapping(&quot;/patients/{id}/insurance&quot;)
+    @Operation(summary = &quot;Validar la aseguradora del paciente: coberturas activas y vigentes, o atención particular (CU-014)&quot;)
+    public InsuranceValidationResponse validateInsurance(@PathVariable Long id) {
+<span class="fc" id="L87">        return frontDeskService.validateInsurance(id);</span>
+    }
+
+    /**
+     * Asocia o actualiza el seguro del paciente.
+     *
+     * @param id      paciente
+     * @param request plan y número de póliza; sin {@code planId} queda como particular
+     * @return el paciente con su cobertura vigente
+     */
+    @PutMapping(&quot;/patients/{id}/insurance&quot;)
+    @Operation(summary = &quot;Asociar o actualizar el seguro del paciente, o dejarlo como particular (RF-03)&quot;)
+    public PatientResponse updateInsurance(@PathVariable Long id, @Valid @RequestBody InsuranceRequest request) {
+<span class="fc" id="L100">        return frontDeskService.updateInsurance(id, request);</span>
+    }
+
+    /**
+     * Citas del paciente.
+     *
+     * @param patientId paciente
+     * @param upcoming  {@code true} para solo las reservadas y futuras
+     * @return las citas
+     */
+    @GetMapping(&quot;/patients/{id}/appointments&quot;)
+    @Operation(summary = &quot;Listar las citas del paciente; por defecto solo las reservadas y futuras&quot;)
+    public List&lt;AppointmentResponse&gt; listAppointments(@PathVariable(&quot;id&quot;) Long patientId,
+                                                      @RequestParam(defaultValue = &quot;true&quot;) boolean upcoming) {
+<span class="fc" id="L114">        return frontDeskService.listAppointments(patientId, upcoming);</span>
+    }
+
+    /**
+     * Reserva una cita en nombre del paciente.
+     *
+     * @param idempotencyKey clave del intento
+     * @param request        datos de la reserva
+     * @return {@code 201} con la cita, o {@code 200} si la clave ya fue usada
+     */
+    @PostMapping(&quot;/appointments&quot;)
+    @Operation(summary = &quot;Reservar un cupo desde ventanilla con canal FRONT_DESK (CU-015, RF-07, RF-08)&quot;)
+    public ResponseEntity&lt;AppointmentResponse&gt; book(
+            @Parameter(description = &quot;UUID generado por el panel para cada intento de reserva&quot;)
+            @RequestHeader(&quot;Idempotency-Key&quot;) UUID idempotencyKey,
+            @Valid @RequestBody AppointmentRequest request) {
+<span class="fc" id="L130">        BookingResult result = frontDeskService.book(request, idempotencyKey);</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">        if (result.created()) {</span>
+<span class="fc" id="L132">            return ResponseEntity.created(URI.create(&quot;/api/v1/appointments/&quot; + result.appointment().id()))</span>
+<span class="fc" id="L133">                    .body(result.appointment());</span>
+        }
+<span class="fc" id="L135">        return ResponseEntity.ok(result.appointment());</span>
+    }
+
+    /**
+     * Reprograma una cita.
+     *
+     * @param id      cita
+     * @param request nuevo cupo
+     * @return la cita actualizada
+     */
+    @PatchMapping(&quot;/appointments/{id}/reschedule&quot;)
+    @Operation(summary = &quot;Reprogramar una cita a otro cupo de la misma especialidad (CU-016, RF-09)&quot;)
+    public AppointmentResponse reschedule(@PathVariable Long id, @Valid @RequestBody RescheduleRequest request) {
+<span class="fc" id="L148">        return frontDeskService.reschedule(id, request);</span>
+    }
+
+    /**
+     * Anula una cita con motivo obligatorio.
+     *
+     * @param id      cita
+     * @param request motivo de la anulación
+     * @return la cita anulada
+     */
+    @PatchMapping(&quot;/appointments/{id}/cancellation&quot;)
+    @Operation(summary = &quot;Anular una cita indicando el motivo (CU-016, RF-10)&quot;)
+    public AppointmentResponse cancel(@PathVariable Long id, @Valid @RequestBody FrontDeskCancellationRequest request) {
+<span class="fc" id="L161">        return frontDeskService.cancel(id, request.reason());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

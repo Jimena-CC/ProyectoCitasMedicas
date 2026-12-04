@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdminSlotService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.admin</a> &gt; <span class="el_source">AdminSlotService.java</span></div><h1>AdminSlotService.java</h1><pre class="source lang-java linenums">package com.medicitas.api.admin;
+
+import com.medicitas.api.admin.AdminSlotDtos.SlotDetail;
+import com.medicitas.api.audit.AuditAction;
+import com.medicitas.api.audit.AuditFormats;
+import com.medicitas.api.audit.AuditService;
+import com.medicitas.api.catalog.DoctorRepository;
+import com.medicitas.api.common.BusinessException;
+import com.medicitas.api.common.ErrorCodes;
+import com.medicitas.api.schedule.Slot;
+import com.medicitas.api.schedule.SlotRepository;
+import com.medicitas.api.schedule.SlotStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * Consulta y bloqueo de cupos por el administrador (CU-023). Un cupo bloqueado no aparece en la disponibilidad
+ * del kiosko; solo se puede bloquear un cupo libre (nunca uno reservado) y solo se puede desbloquear uno bloqueado.
+ */
+@Service
+public class AdminSlotService {
+
+<span class="fc" id="L28">    private static final Logger logger = LoggerFactory.getLogger(AdminSlotService.class);</span>
+
+    private final SlotRepository slotRepository;
+    private final DoctorRepository doctorRepository;
+    private final AuditService auditService;
+
+    public AdminSlotService(SlotRepository slotRepository, DoctorRepository doctorRepository,
+<span class="fc" id="L35">                            AuditService auditService) {</span>
+<span class="fc" id="L36">        this.slotRepository = slotRepository;</span>
+<span class="fc" id="L37">        this.doctorRepository = doctorRepository;</span>
+<span class="fc" id="L38">        this.auditService = auditService;</span>
+<span class="fc" id="L39">    }</span>
+
+    /**
+     * Cupos de un médico en un rango de fechas, en cualquier estado.
+     *
+     * @param doctorId médico
+     * @param from     primera fecha (inclusive)
+     * @param to       última fecha (inclusive); como máximo {@link SlotGenerationService#MAX_RANGE_DAYS} días
+     * @return los cupos ordenados por fecha y hora
+     * @throws BusinessException {@code 404 RESOURCE_NOT_FOUND} si el médico no existe,
+     *                           {@code 400 INVALID_DATA} si el rango no es válido
+     */
+    @Transactional(readOnly = true)
+    public List&lt;SlotDetail&gt; list(Long doctorId, LocalDate from, LocalDate to) {
+<span class="pc bpc" id="L53" title="1 of 2 branches missed.">        if (!doctorRepository.existsById(doctorId)) {</span>
+<span class="nc" id="L54">            throw BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND, &quot;El médico no existe.&quot;);</span>
+        }
+<span class="fc" id="L56">        SlotGenerationService.validateOrderedRange(from, to, SlotGenerationService.MAX_RANGE_DAYS);</span>
+<span class="fc" id="L57">        return slotRepository.findByDoctorAndRange(doctorId, from, to).stream()</span>
+<span class="fc" id="L58">                .map(SlotDetail::from)</span>
+<span class="fc" id="L59">                .toList();</span>
+    }
+
+    /**
+     * Bloquea un cupo libre.
+     *
+     * @param slotId cupo
+     * @return el cupo ya bloqueado
+     * @throws BusinessException {@code 404 RESOURCE_NOT_FOUND} si no existe,
+     *                           {@code 409 SLOT_NOT_FREE} si está reservado o ya bloqueado
+     */
+    @Transactional
+    public SlotDetail block(Long slotId) {
+<span class="fc" id="L72">        Slot slot = find(slotId);</span>
+<span class="pc bpc" id="L73" title="1 of 4 branches missed.">        if (slot.getStatus() != SlotStatus.FREE || slotRepository.changeStatus(slotId, SlotStatus.FREE, SlotStatus.BLOCKED) == 0) {</span>
+<span class="fc" id="L74">            throw BusinessException.conflict(ErrorCodes.SLOT_NOT_FREE,</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">                    slot.getStatus() == SlotStatus.BOOKED</span>
+<span class="fc" id="L76">                            ? &quot;Este cupo tiene una cita reservada; no se puede bloquear. Reprograma o anula la cita primero.&quot;</span>
+<span class="fc" id="L77">                            : &quot;Este cupo ya no está libre; actualiza la agenda e inténtalo nuevamente.&quot;);</span>
+        }
+<span class="fc" id="L79">        auditService.record(AuditAction.SLOT_BLOCKED, slotId, &quot;Cupo &quot; + describe(slot) + &quot; bloqueado&quot;);</span>
+<span class="fc" id="L80">        logger.info(&quot;Cupo {} bloqueado&quot;, slotId);</span>
+<span class="fc" id="L81">        return SlotDetail.from(slot, SlotStatus.BLOCKED);</span>
+    }
+
+    /**
+     * Desbloquea un cupo bloqueado, que vuelve a estar libre.
+     *
+     * @param slotId cupo
+     * @return el cupo ya libre
+     * @throws BusinessException {@code 404 RESOURCE_NOT_FOUND} si no existe,
+     *                           {@code 409 SLOT_NOT_BLOCKED} si no está bloqueado
+     */
+    @Transactional
+    public SlotDetail unblock(Long slotId) {
+<span class="fc" id="L94">        Slot slot = find(slotId);</span>
+<span class="pc bpc" id="L95" title="1 of 4 branches missed.">        if (slot.getStatus() != SlotStatus.BLOCKED || slotRepository.changeStatus(slotId, SlotStatus.BLOCKED, SlotStatus.FREE) == 0) {</span>
+<span class="fc" id="L96">            throw BusinessException.conflict(ErrorCodes.SLOT_NOT_BLOCKED,</span>
+                    &quot;Este cupo no está bloqueado; actualiza la agenda e inténtalo nuevamente.&quot;);
+        }
+<span class="fc" id="L99">        auditService.record(AuditAction.SLOT_UNBLOCKED, slotId, &quot;Cupo &quot; + describe(slot) + &quot; desbloqueado&quot;);</span>
+<span class="fc" id="L100">        logger.info(&quot;Cupo {} desbloqueado&quot;, slotId);</span>
+<span class="fc" id="L101">        return SlotDetail.from(slot, SlotStatus.FREE);</span>
+    }
+
+    private Slot find(Long slotId) {
+<span class="fc" id="L105">        return slotRepository.findDetailById(slotId)</span>
+<span class="fc" id="L106">                .orElseThrow(() -&gt; BusinessException.notFound(ErrorCodes.RESOURCE_NOT_FOUND, &quot;El cupo no existe.&quot;));</span>
+    }
+
+    /** Cupo en forma legible para la auditoría: fecha, hora de inicio, médico y sede. */
+    private static String describe(Slot slot) {
+<span class="fc" id="L111">        return &quot;del &quot; + AuditFormats.slot(slot) + &quot; en &quot; + slot.getLocation().getName();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

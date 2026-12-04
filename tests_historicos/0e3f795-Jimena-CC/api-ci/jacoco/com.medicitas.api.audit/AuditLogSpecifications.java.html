@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuditLogSpecifications.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.audit</a> &gt; <span class="el_source">AuditLogSpecifications.java</span></div><h1>AuditLogSpecifications.java</h1><pre class="source lang-java linenums">package com.medicitas.api.audit;
+
+import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.jpa.domain.Specification;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Criterios de búsqueda de {@link AuditLog} para la consulta paginada del administrador.
+ * Solo se agregan a la consulta los filtros informados: así el SQL no lleva parámetros nulos,
+ * que PostgreSQL rechaza por no poder inferir su tipo ({@code could not determine data type of parameter}).
+ */
+public final class AuditLogSpecifications {
+
+    private AuditLogSpecifications() {
+    }
+
+    /**
+     * Combina los filtros no nulos con {@code AND}; sin ningún filtro devuelve todos los registros.
+     *
+     * @param entity entidad afectada, por ejemplo {@code APPOINTMENT}, o {@code null} para ignorar
+     * @param action acción, por ejemplo {@code APPOINTMENT_BOOKED}, o {@code null} para ignorar
+     * @param userId id del usuario responsable, o {@code null} para ignorar
+     * @param from   inicio del rango (inclusive), o {@code null} para ignorar
+     * @param to     fin del rango (exclusive), o {@code null} para ignorar
+     * @return la especificación lista para {@code findAll}
+     */
+    public static Specification&lt;AuditLog&gt; matching(String entity, String action, Long userId, Instant from,
+                                                   Instant to) {
+<span class="fc" id="L32">        return (root, query, builder) -&gt; {</span>
+<span class="fc" id="L33">            List&lt;Predicate&gt; predicates = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L34" title="All 2 branches covered.">            if (entity != null) {</span>
+<span class="fc" id="L35">                predicates.add(builder.equal(root.get(&quot;entity&quot;), entity));</span>
+            }
+<span class="fc bfc" id="L37" title="All 2 branches covered.">            if (action != null) {</span>
+<span class="fc" id="L38">                predicates.add(builder.equal(root.get(&quot;action&quot;), action));</span>
+            }
+<span class="fc bfc" id="L40" title="All 2 branches covered.">            if (userId != null) {</span>
+<span class="fc" id="L41">                predicates.add(builder.equal(root.get(&quot;user&quot;).get(&quot;id&quot;), userId));</span>
+            }
+<span class="fc bfc" id="L43" title="All 2 branches covered.">            if (from != null) {</span>
+<span class="fc" id="L44">                predicates.add(builder.greaterThanOrEqualTo(root.get(&quot;registeredAt&quot;), from));</span>
+            }
+<span class="fc bfc" id="L46" title="All 2 branches covered.">            if (to != null) {</span>
+<span class="fc" id="L47">                predicates.add(builder.lessThan(root.get(&quot;registeredAt&quot;), to));</span>
+            }
+<span class="fc" id="L49">            return builder.and(predicates.toArray(Predicate[]::new));</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

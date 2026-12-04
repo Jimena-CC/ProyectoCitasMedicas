@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DoctorDtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.doctor</a> &gt; <span class="el_source">DoctorDtos.java</span></div><h1>DoctorDtos.java</h1><pre class="source lang-java linenums">package com.medicitas.api.doctor;
+
+import com.medicitas.api.appointment.Appointment;
+import com.medicitas.api.appointment.AppointmentStatus;
+import com.medicitas.api.appointment.BookingChannel;
+import com.medicitas.api.catalog.Doctor;
+import com.medicitas.api.common.Formats;
+import com.medicitas.api.patient.DocumentType;
+import com.medicitas.api.patient.Patient;
+import com.medicitas.api.schedule.Slot;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.List;
+
+/**
+ * Cuerpos de petición y respuesta del módulo de médico (agenda del día y registro de asistencia).
+ */
+public final class DoctorDtos {
+
+    private static final String SELF_PAY = &quot;Particular&quot;;
+
+    private DoctorDtos() {
+    }
+
+    /**
+     * Resultado de la atención que el médico registra (RF-21, CU-012). Solo admite los dos estados finales:
+     * cualquier otro valor se rechaza como {@code 400 INVALID_DATA} antes de llegar al servicio.
+     */
+<span class="fc" id="L35">    public enum AttendanceStatus {</span>
+
+        /** El paciente fue atendido. */
+<span class="fc" id="L38">        ATTENDED(AppointmentStatus.ATTENDED),</span>
+
+        /** El paciente no se presentó. */
+<span class="fc" id="L41">        NO_SHOW(AppointmentStatus.NO_SHOW);</span>
+
+        private final AppointmentStatus appointmentStatus;
+
+<span class="fc" id="L45">        AttendanceStatus(AppointmentStatus appointmentStatus) {</span>
+<span class="fc" id="L46">            this.appointmentStatus = appointmentStatus;</span>
+<span class="fc" id="L47">        }</span>
+
+        /**
+         * Estado de cita equivalente.
+         *
+         * @return el estado que toma la cita al registrar este resultado
+         */
+        public AppointmentStatus toAppointmentStatus() {
+<span class="fc" id="L55">            return appointmentStatus;</span>
+        }
+    }
+
+    /**
+     * Petición para registrar la asistencia de una cita.
+     *
+     * @param status resultado de la atención
+     * @param note   observación opcional del médico, de hasta 250 caracteres
+     */
+<span class="fc" id="L65">    public record AttendanceRequest(</span>
+            @NotNull(message = &quot;Indica si el paciente fue atendido o no se presentó.&quot;)
+            AttendanceStatus status,
+
+            @Size(max = 250, message = &quot;La nota no puede superar los 250 caracteres.&quot;)
+            String note) {
+    }
+
+    /**
+     * Médico dueño de la agenda.
+     *
+     * @param id        id del médico
+     * @param fullName  nombre completo
+     * @param specialty nombre de la especialidad
+     */
+<span class="fc" id="L80">    public record DoctorSummary(Long id, String fullName, String specialty) {</span>
+
+        static DoctorSummary from(Doctor doctor) {
+<span class="fc" id="L83">            return new DoctorSummary(doctor.getId(), doctor.getFullName(), doctor.getSpecialty().getName());</span>
+        }
+    }
+
+    /**
+     * Paciente tal como lo ve el médico en su agenda.
+     *
+     * @param id             id del paciente
+     * @param fullName       nombres y apellidos
+     * @param documentType   tipo de documento
+     * @param documentNumber número de documento
+     * @param phone          celular de contacto
+     */
+<span class="fc" id="L96">    public record AgendaPatient(Long id, String fullName, DocumentType documentType, String documentNumber,</span>
+                                String phone) {
+
+        static AgendaPatient from(Patient patient) {
+<span class="fc" id="L100">            return new AgendaPatient(patient.getId(), patient.getFullName(), patient.getDocumentType(),</span>
+<span class="fc" id="L101">                    patient.getDocumentNumber(), patient.getPhone());</span>
+        }
+    }
+
+    /**
+     * Conteo de citas del día por estado.
+     *
+     * @param total     todas las citas del día
+     * @param booked    reservadas pendientes de atención
+     * @param attended  atendidas
+     * @param noShow    con inasistencia registrada
+     * @param cancelled anuladas
+     */
+<span class="fc" id="L114">    public record AgendaSummary(int total, int booked, int attended, int noShow, int cancelled) {</span>
+
+        static AgendaSummary of(List&lt;Appointment&gt; appointments) {
+<span class="fc" id="L117">            int booked = 0;</span>
+<span class="fc" id="L118">            int attended = 0;</span>
+<span class="fc" id="L119">            int noShow = 0;</span>
+<span class="fc" id="L120">            int cancelled = 0;</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">            for (Appointment appointment : appointments) {</span>
+<span class="pc bpc" id="L122" title="1 of 5 branches missed.">                switch (appointment.getStatus()) {</span>
+<span class="fc" id="L123">                    case BOOKED -&gt; booked++;</span>
+<span class="fc" id="L124">                    case ATTENDED -&gt; attended++;</span>
+<span class="fc" id="L125">                    case NO_SHOW -&gt; noShow++;</span>
+<span class="fc" id="L126">                    case CANCELLED -&gt; cancelled++;</span>
+                }
+<span class="fc" id="L128">            }</span>
+<span class="fc" id="L129">            return new AgendaSummary(appointments.size(), booked, attended, noShow, cancelled);</span>
+        }
+    }
+
+    /**
+     * Una cita en la agenda del médico.
+     *
+     * @param appointmentId          id de la cita
+     * @param code                   código visible de la cita
+     * @param startTime              hora de inicio
+     * @param endTime                hora de fin
+     * @param room                   consultorio
+     * @param location               nombre de la sede
+     * @param patient                datos del paciente
+     * @param visitReason            motivo de consulta
+     * @param insurance              cobertura usada o {@code Particular}
+     * @param status                 estado de la cita
+     * @param bookingChannel         canal por el que se reservó
+     * @param attendanceRegisteredAt instante en que se registró la asistencia; nulo si aún no se registró
+     */
+<span class="fc" id="L149">    public record AgendaItemResponse(</span>
+            Long appointmentId,
+            String code,
+            @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = Formats.TIME) LocalTime startTime,
+            @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = Formats.TIME) LocalTime endTime,
+            String room,
+            String location,
+            AgendaPatient patient,
+            String visitReason,
+            String insurance,
+            AppointmentStatus status,
+            BookingChannel bookingChannel,
+            @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = Formats.DATE_TIME) OffsetDateTime attendanceRegisteredAt) {
+
+        /**
+         * Construye el item a partir de una cita con cupo, paciente y seguro ya cargados.
+         * {@code attendanceRegisteredAt} es la última actualización de la cita cuando esta ya tiene asistencia
+         * registrada, pues ese es el único cambio posible después de la reserva en ese estado.
+         *
+         * @param appointment cita con sus relaciones cargadas
+         * @param zone        zona horaria de la clínica
+         * @return el item de agenda
+         */
+        static AgendaItemResponse from(Appointment appointment, ZoneId zone) {
+<span class="fc" id="L173">            Slot slot = appointment.getSlot();</span>
+<span class="pc bpc" id="L174" title="1 of 2 branches missed.">            String insurance = appointment.getPatientInsurance() == null</span>
+<span class="fc" id="L175">                    ? SELF_PAY</span>
+<span class="pc" id="L176">                    : appointment.getPatientInsurance().getCoverageDescription();</span>
+<span class="fc bfc" id="L177" title="All 2 branches covered.">            OffsetDateTime attendanceRegisteredAt = appointment.hasAttendanceRegistered()</span>
+<span class="fc" id="L178">                    ? appointment.getUpdatedAt().atZone(zone).toOffsetDateTime()</span>
+<span class="fc" id="L179">                    : null;</span>
+<span class="fc" id="L180">            return new AgendaItemResponse(appointment.getId(), appointment.getCode(), slot.getStartTime(),</span>
+<span class="fc" id="L181">                    slot.getEndTime(), slot.getRoom(), slot.getLocation().getName(),</span>
+<span class="fc" id="L182">                    AgendaPatient.from(appointment.getPatient()), appointment.getVisitReason(), insurance,</span>
+<span class="fc" id="L183">                    appointment.getStatus(), appointment.getBookingChannel(), attendanceRegisteredAt);</span>
+        }
+    }
+
+    /**
+     * Agenda de un médico en una fecha.
+     *
+     * @param date    fecha consultada
+     * @param doctor  médico dueño de la agenda
+     * @param summary conteo por estado
+     * @param items   citas ordenadas por hora de inicio
+     */
+<span class="fc" id="L195">    public record AgendaResponse(LocalDate date, DoctorSummary doctor, AgendaSummary summary,</span>
+                                 List&lt;AgendaItemResponse&gt; items) {
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

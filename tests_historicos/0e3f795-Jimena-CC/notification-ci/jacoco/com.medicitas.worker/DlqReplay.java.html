@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DlqReplay.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">notification-worker</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.worker</a> &gt; <span class="el_source">DlqReplay.java</span></div><h1>DlqReplay.java</h1><pre class="source lang-java linenums">package com.medicitas.worker;
+import com.rabbitmq.client.*;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.SpringApplication;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Profile;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+@Component
+@Profile(&quot;dlq-replay&quot;)
+public class DlqReplay implements ApplicationRunner {
+    private final BrokerConnection broker;
+    private final ConfigurableApplicationContext context;
+    private final String kind;
+    private final int limit;
+    private final boolean confirm;
+<span class="fc" id="L21">    public DlqReplay(BrokerConnection broker,ConfigurableApplicationContext context,@Value(&quot;${dlq.replay.kind:notification}&quot;) String kind,@Value(&quot;${dlq.replay.limit:20}&quot;) int limit,@Value(&quot;${dlq.replay.confirm:false}&quot;) boolean confirm){</span>
+<span class="pc bpc" id="L22" title="1 of 6 branches missed.">        if(!Set.of(&quot;notification&quot;,&quot;reporting&quot;).contains(kind)||limit&lt;1||limit&gt;100)throw new IllegalArgumentException(&quot;Tipo de DLQ o límite inválido&quot;);</span>
+<span class="nc" id="L23">        this.broker=broker;this.context=context;this.kind=kind;this.limit=limit;this.confirm=confirm;</span>
+<span class="nc" id="L24">    }</span>
+    @Override public void run(org.springframework.boot.ApplicationArguments args) throws Exception {
+<span class="nc bnc" id="L26" title="All 2 branches missed.">        String queue=kind.equals(&quot;notification&quot;)?BrokerConnection.DLQ:&quot;medicitas.reporting.appointments.dlq&quot;;</span>
+<span class="nc" id="L27">        try(Channel ch=broker.channel()){</span>
+<span class="nc" id="L28">            int count=ch.queueDeclarePassive(queue).getMessageCount();</span>
+<span class="nc" id="L29">            System.out.println(&quot;DLQ &quot;+kind+&quot;: &quot;+count+&quot; mensaje(s). Confirmación=&quot;+confirm);</span>
+<span class="nc bnc" id="L30" title="All 2 branches missed.">            if(confirm){</span>
+<span class="nc" id="L31">                var returned=new AtomicBoolean();ch.confirmSelect();ch.addReturnListener((ReturnListener)(code,text,exchange,key,props,body)-&gt;returned.set(true));</span>
+<span class="nc bnc" id="L32" title="All 2 branches missed.">                for(int i=0;i&lt;limit;i++){</span>
+<span class="nc bnc" id="L33" title="All 2 branches missed.">                    var msg=ch.basicGet(queue,false);if(msg==null)break;</span>
+<span class="nc" id="L34">                    long tag=msg.getEnvelope().getDeliveryTag();</span>
+<span class="nc bnc" id="L35" title="All 2 branches missed.">                    String key=kind.equals(&quot;notification&quot;)?BrokerConnection.KEY:reportingKey(msg);</span>
+<span class="nc bnc" id="L36" title="All 2 branches missed.">                    if(key==null){ch.basicNack(tag,false,true);throw new IllegalStateException(&quot;No se puede determinar la ruta de origen; revisar manualmente&quot;);}</span>
+<span class="nc" id="L37">                    Map&lt;String,Object&gt; headers=new HashMap&lt;&gt;();var old=msg.getProps().getHeaders();</span>
+<span class="nc bnc" id="L38" title="All 4 branches missed.">                    if(old!=null&amp;&amp;old.containsKey(&quot;traceparent&quot;))headers.put(&quot;traceparent&quot;,old.get(&quot;traceparent&quot;));</span>
+<span class="nc" id="L39">                    returned.set(false);</span>
+<span class="nc" id="L40">                    ch.basicPublish(BrokerConnection.EXCHANGE,key,true,new AMQP.BasicProperties.Builder().deliveryMode(2).contentType(&quot;application/json&quot;).messageId(msg.getProps().getMessageId()).headers(headers).build(),msg.getBody());</span>
+<span class="nc" id="L41">                    ch.waitForConfirmsOrDie(5000);</span>
+<span class="nc bnc" id="L42" title="All 2 branches missed.">                    if(returned.get())throw new IllegalStateException(&quot;Reenvío sin ruta&quot;);</span>
+<span class="nc" id="L43">                    ch.basicAck(tag,false);System.out.println(&quot;Mensaje reenviado (sin exponer contenido)&quot;);</span>
+                }
+            }
+        }
+<span class="nc" id="L47">        System.exit(SpringApplication.exit(context));</span>
+<span class="nc" id="L48">    }</span>
+    private String reportingKey(GetResponse msg){
+        // x-death includes the original routing keys, set by RabbitMQ. Never trust a user-supplied routing key.
+<span class="nc bnc" id="L51" title="All 2 branches missed.">        var headers=msg.getProps().getHeaders();if(headers==null)return null;</span>
+<span class="nc bnc" id="L52" title="All 2 branches missed.">        Object deaths=headers.get(&quot;x-death&quot;);if(!(deaths instanceof java.util.List&lt;?&gt; entries))return null;</span>
+<span class="nc" id="L53">        Set&lt;String&gt; allowed=Set.of(&quot;appointment.created.v1&quot;,&quot;appointment.rescheduled.v1&quot;,&quot;appointment.cancelled.v1&quot;,&quot;appointment.attendance-recorded.v1&quot;);</span>
+<span class="nc bnc" id="L54" title="All 4 branches missed.">        for(Object entry:entries)if(entry instanceof Map&lt;?,?&gt; map){</span>
+<span class="nc bnc" id="L55" title="All 8 branches missed.">            Object keys=map.get(&quot;routing-keys&quot;);if(keys instanceof java.util.List&lt;?&gt; list)for(Object key:list)if(key!=null&amp;&amp;allowed.contains(key.toString()))return key.toString();</span>
+        }
+<span class="nc" id="L57">        return null;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

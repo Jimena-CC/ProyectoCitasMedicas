@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ImmediateSendListener.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.notification</a> &gt; <span class="el_source">ImmediateSendListener.java</span></div><h1>ImmediateSendListener.java</h1><pre class="source lang-java linenums">package com.medicitas.api.notification;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+/**
+ * Envía las notificaciones inmediatas solo después de confirmar la cita y fuera del hilo de la
+ * solicitud, para que el proveedor externo no retrase ni revierta la reserva (RF-11, RF-14).
+ */
+@Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = &quot;clinic.messaging-job-enabled&quot;, havingValue = &quot;true&quot;, matchIfMissing = true)
+public class ImmediateSendListener {
+
+<span class="fc" id="L18">    private static final Logger logger = LoggerFactory.getLogger(ImmediateSendListener.class);</span>
+
+    private final NotificationService notificationService;
+
+<span class="fc" id="L22">    public ImmediateSendListener(NotificationService notificationService) {</span>
+<span class="fc" id="L23">        this.notificationService = notificationService;</span>
+<span class="fc" id="L24">    }</span>
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void sendAfterCommit(NotificationsToSendEvent event) {
+<span class="fc bfc" id="L29" title="All 2 branches covered.">        for (Long notificationId : event.notificationIds()) {</span>
+            try {
+<span class="fc" id="L31">                notificationService.send(notificationId);</span>
+<span class="nc" id="L32">            } catch (RuntimeException ex) {</span>
+<span class="nc" id="L33">                logger.error(&quot;Error inesperado al enviar la notificación {}&quot;, notificationId, ex);</span>
+<span class="fc" id="L34">            }</span>
+<span class="fc" id="L35">        }</span>
+<span class="fc" id="L36">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

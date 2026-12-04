@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReportController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">reporting-service</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.report</a> &gt; <span class="el_source">ReportController.java</span></div><h1>ReportController.java</h1><pre class="source lang-java linenums">package com.medicitas.api.report;
+
+import com.medicitas.api.common.BusinessException;
+import com.medicitas.api.report.ReportDtos.AppointmentsReport;
+import com.medicitas.api.report.ReportDtos.CsvFile;
+import com.medicitas.api.report.ReportDtos.NoShowRateReport;
+import com.medicitas.api.report.ReportDtos.OccupancyReport;
+import com.medicitas.api.report.ReportDtos.XlsxFile;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.Locale;
+
+/**
+ * Reportes del administrador (CU-025 a CU-027, RF-24 a RF-26). Solo rol {@code ADMIN}.
+ */
+@RestController
+@RequestMapping(&quot;/api/v1/admin/reports&quot;)
+public class ReportController {
+
+    /** Tipo de contenido de la exportación: CSV en UTF-8. */
+<span class="nc" id="L33">    static final MediaType TEXT_CSV = new MediaType(&quot;text&quot;, &quot;csv&quot;, StandardCharsets.UTF_8);</span>
+
+    /** Tipo de contenido de la exportación a Excel ({@code .xlsx}). */
+<span class="nc" id="L36">    static final MediaType APPLICATION_XLSX =</span>
+<span class="nc" id="L37">            MediaType.parseMediaType(&quot;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet&quot;);</span>
+
+    private final ReportService reportService;
+    private final ReportingDataProvider data;
+
+<span class="nc" id="L42">    public ReportController(ReportService reportService, ReportingDataProvider data) {</span>
+<span class="nc" id="L43">        this.reportService = reportService;</span>
+<span class="nc" id="L44">        this.data = data;</span>
+<span class="nc" id="L45">    }</span>
+
+    /**
+     * Citas por estado en el rango, con desglose por especialidad y sede.
+     *
+     * @param from        primera fecha de cita (inclusive)
+     * @param to          última fecha de cita (inclusive)
+     * @param specialtyId limita a una especialidad, opcional
+     * @param locationId  limita a una sede, opcional
+     * @return el reporte
+     */
+    @GetMapping(&quot;/appointments&quot;)
+    public AppointmentsReport appointments(
+            @RequestHeader(name=&quot;Authorization&quot;, required=false) String authorization,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Long specialtyId,
+            @RequestParam(required = false) Long locationId) {
+<span class="nc" id="L63">        return reportService.appointments(from, to, specialtyId, locationId, data.fetch(from,to,authorization));</span>
+    }
+
+    /**
+     * Tasa de inasistencia por especialidad.
+     *
+     * @param from primera fecha de cita (inclusive)
+     * @param to   última fecha de cita (inclusive)
+     * @return el reporte
+     */
+    @GetMapping(&quot;/no-show-rate&quot;)
+    public NoShowRateReport noShowRate(
+            @RequestHeader(name=&quot;Authorization&quot;, required=false) String authorization,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+<span class="nc" id="L78">        return reportService.noShowRate(from, to, data.fetch(from,to,authorization));</span>
+    }
+
+    /**
+     * Ocupación por especialidad y sede.
+     *
+     * @param from primera fecha (inclusive)
+     * @param to   última fecha (inclusive)
+     * @return el reporte
+     */
+    @GetMapping(&quot;/occupancy&quot;)
+    public OccupancyReport occupancy(
+            @RequestHeader(name=&quot;Authorization&quot;, required=false) String authorization,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+<span class="nc" id="L93">        return reportService.occupancy(from, to, data.fetch(from,to,authorization));</span>
+    }
+
+    /**
+     * Descarga un reporte en CSV (UTF-8 con BOM, separador coma) o en Excel ({@code .xlsx}).
+     *
+     * @param report      {@code appointments}, {@code no-show-rate} u {@code occupancy}
+     * @param from        primera fecha (inclusive)
+     * @param to          última fecha (inclusive)
+     * @param format      {@code csv} (por defecto) o {@code xlsx}
+     * @param specialtyId limita el reporte de citas a una especialidad, opcional
+     * @param locationId  limita el reporte de citas a una sede, opcional
+     * @return el archivo como adjunto
+     */
+    @GetMapping(&quot;/export&quot;)
+    public ResponseEntity&lt;byte[]&gt; export(
+            @RequestHeader(name=&quot;Authorization&quot;, required=false) String authorization,
+            @RequestParam String report,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = &quot;csv&quot;) String format,
+            @RequestParam(required = false) Long specialtyId,
+            @RequestParam(required = false) Long locationId) {
+<span class="nc" id="L116">        var snapshot = data.fetch(from,to,authorization);</span>
+<span class="nc" id="L117">        String requested = StringUtils.trimToEmpty(format).toLowerCase(Locale.ROOT);</span>
+<span class="nc bnc" id="L118" title="All 2 branches missed.">        if (&quot;csv&quot;.equals(requested)) {</span>
+<span class="nc" id="L119">            CsvFile file = reportService.exportCsv(report, from, to, specialtyId, locationId, snapshot);</span>
+<span class="nc" id="L120">            return attachment(TEXT_CSV, file.fileName(), file.content());</span>
+        }
+<span class="nc bnc" id="L122" title="All 2 branches missed.">        if (&quot;xlsx&quot;.equals(requested)) {</span>
+<span class="nc" id="L123">            XlsxFile file = reportService.exportXlsx(report, from, to, specialtyId, locationId, snapshot);</span>
+<span class="nc" id="L124">            return attachment(APPLICATION_XLSX, file.fileName(), file.content());</span>
+        }
+<span class="nc" id="L126">        throw BusinessException.invalidData(&quot;format&quot;, &quot;El formato debe ser csv o xlsx.&quot;);</span>
+    }
+
+    private static ResponseEntity&lt;byte[]&gt; attachment(MediaType type, String fileName, byte[] content) {
+<span class="nc" id="L130">        return ResponseEntity.ok()</span>
+<span class="nc" id="L131">                .contentType(type)</span>
+<span class="nc" id="L132">                .header(HttpHeaders.CONTENT_DISPOSITION,</span>
+<span class="nc" id="L133">                        ContentDisposition.attachment().filename(fileName).build().toString())</span>
+<span class="nc" id="L134">                .body(content);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

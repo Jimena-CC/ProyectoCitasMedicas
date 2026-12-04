@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>LocationSpecialty.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.catalog</a> &gt; <span class="el_source">LocationSpecialty.java</span></div><h1>LocationSpecialty.java</h1><pre class="source lang-java linenums">package com.medicitas.api.catalog;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Embeddable;
+import jakarta.persistence.EmbeddedId;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.MapsId;
+import jakarta.persistence.Table;
+
+import java.io.Serializable;
+import java.util.Objects;
+
+/**
+ * Especialidades que se atienden en cada sede (RF-04).
+ */
+@Entity
+@Table(name = &quot;location_specialty&quot;)
+public class LocationSpecialty {
+
+    @EmbeddedId
+    private Id id;
+
+    @MapsId(&quot;locationId&quot;)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = &quot;location_id&quot;)
+    private Location location;
+
+    @MapsId(&quot;specialtyId&quot;)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = &quot;specialty_id&quot;)
+    private Specialty specialty;
+
+<span class="fc" id="L36">    @Column(name = &quot;active&quot;, nullable = false)</span>
+    private boolean active = true;
+
+<span class="fc" id="L39">    protected LocationSpecialty() {</span>
+<span class="fc" id="L40">    }</span>
+
+<span class="fc" id="L42">    public LocationSpecialty(Location location, Specialty specialty) {</span>
+<span class="fc" id="L43">        this.id = new Id(location.getId(), specialty.getId());</span>
+<span class="fc" id="L44">        this.location = location;</span>
+<span class="fc" id="L45">        this.specialty = specialty;</span>
+<span class="fc" id="L46">    }</span>
+
+    public Location getLocation() {
+<span class="fc" id="L49">        return location;</span>
+    }
+
+    public Specialty getSpecialty() {
+<span class="fc" id="L53">        return specialty;</span>
+    }
+
+    public boolean isActive() {
+<span class="fc" id="L57">        return active;</span>
+    }
+
+    // Issue #46: edición desde el panel de administración
+
+    /**
+     * Activa o desactiva la atención de la especialidad en la sede sin borrar la relación.
+     *
+     * @param active {@code true} si la sede atiende la especialidad
+     */
+    public void setActive(boolean active) {
+<span class="fc" id="L68">        this.active = active;</span>
+<span class="fc" id="L69">    }</span>
+
+    @Embeddable
+    public static class Id implements Serializable {
+
+        @Column(name = &quot;location_id&quot;)
+        private Long locationId;
+
+        @Column(name = &quot;specialty_id&quot;)
+        private Long specialtyId;
+
+<span class="fc" id="L80">        protected Id() {</span>
+<span class="fc" id="L81">        }</span>
+
+<span class="fc" id="L83">        public Id(Long locationId, Long specialtyId) {</span>
+<span class="fc" id="L84">            this.locationId = locationId;</span>
+<span class="fc" id="L85">            this.specialtyId = specialtyId;</span>
+<span class="fc" id="L86">        }</span>
+
+        @Override
+        public boolean equals(Object other) {
+<span class="nc bnc" id="L90" title="All 2 branches missed.">            if (this == other) {</span>
+<span class="nc" id="L91">                return true;</span>
+            }
+<span class="nc bnc" id="L93" title="All 2 branches missed.">            if (!(other instanceof Id that)) {</span>
+<span class="nc" id="L94">                return false;</span>
+            }
+<span class="nc bnc" id="L96" title="All 4 branches missed.">            return Objects.equals(locationId, that.locationId) &amp;&amp; Objects.equals(specialtyId, that.specialtyId);</span>
+        }
+
+        @Override
+        public int hashCode() {
+<span class="nc" id="L101">            return Objects.hash(locationId, specialtyId);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

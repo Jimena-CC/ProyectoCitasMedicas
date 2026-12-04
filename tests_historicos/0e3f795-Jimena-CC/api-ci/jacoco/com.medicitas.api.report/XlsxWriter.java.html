@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>XlsxWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.report</a> &gt; <span class="el_source">XlsxWriter.java</span></div><h1>XlsxWriter.java</h1><pre class="source lang-java linenums">package com.medicitas.api.report;
+
+import com.google.common.base.Preconditions;
+import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Validate;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.Font;
+import org.apache.poi.ss.usermodel.IndexedColors;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.util.WorkbookUtil;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Escritor de Excel ({@code .xlsx}) para los reportes, con Apache POI: una sola hoja, cabecera en negrita con
+ * fondo gris, fila de cabecera fija, números como números (las tasas con cuatro decimales) y columnas con un
+ * ancho acorde a su contenido.
+ *
+ * &lt;p&gt;Seguridad: todo texto se escribe como celda de texto y nunca como fórmula, así que un valor que empiece con
+ * {@code =}, {@code +}, {@code -} o {@code @} no se ejecuta al abrir el archivo (inyección de fórmulas). Cada
+ * celda se recorta al máximo que admite Excel para que un texto desmesurado no rompa la generación.
+ *
+ * &lt;p&gt;El ancho de columna se calcula a partir del texto, sin {@code autoSizeColumn}: este usa las fuentes del
+ * sistema (AWT) y falla en imágenes mínimas de Java como la del contenedor de la API.
+ */
+final class XlsxWriter implements TabularWriter {
+
+    /** Máximo de caracteres que admite una celda de Excel. */
+    static final int MAX_CELL_LENGTH = 32_767;
+
+    private static final int MIN_COLUMN_CHARS = 8;
+    private static final int MAX_COLUMN_CHARS = 60;
+    /** Unidad del ancho de columna de POI: 1/256 del ancho de un carácter. */
+    private static final int COLUMN_UNIT = 256;
+    private static final String RATE_FORMAT = &quot;0.0000&quot;;
+
+    private final String sheetName;
+<span class="fc" id="L46">    private final List&lt;Object[]&gt; rows = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Crea un escritor para una hoja.
+     *
+     * @param sheetName título de la hoja; se ajusta a las reglas de Excel (31 caracteres, sin {@code : \ / ? * [ ]})
+     * @throws IllegalArgumentException si el título está en blanco
+     */
+<span class="fc" id="L54">    XlsxWriter(String sheetName) {</span>
+<span class="fc" id="L55">        Validate.notBlank(sheetName, &quot;La hoja necesita un título.&quot;);</span>
+<span class="fc" id="L56">        this.sheetName = WorkbookUtil.createSafeSheetName(sheetName.trim());</span>
+<span class="fc" id="L57">    }</span>
+
+    /**
+     * Agrega una fila; los valores nulos quedan como celdas vacías.
+     *
+     * @param values celdas de la fila
+     * @return este escritor, para encadenar
+     */
+    @Override
+    public XlsxWriter row(Object... values) {
+<span class="pc bpc" id="L67" title="1 of 4 branches missed.">        Preconditions.checkArgument(values != null &amp;&amp; values.length &gt; 0, &quot;Una fila necesita al menos una celda.&quot;);</span>
+<span class="fc" id="L68">        rows.add(values.clone());</span>
+<span class="fc" id="L69">        return this;</span>
+    }
+
+    /**
+     * Genera el libro de Excel con las filas recibidas; la primera es la cabecera.
+     *
+     * @return los bytes del archivo {@code .xlsx}
+     * @throws IllegalStateException si no se agregó ninguna fila
+     * @throws UncheckedIOException  si POI no puede escribir el libro
+     */
+    @Override
+    public byte[] toBytes() {
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        Preconditions.checkState(!rows.isEmpty(), &quot;El reporte no tiene filas.&quot;);</span>
+<span class="fc" id="L82">        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {</span>
+<span class="fc" id="L83">            Sheet sheet = workbook.createSheet(sheetName);</span>
+<span class="fc" id="L84">            CellStyle headerStyle = headerStyle(workbook);</span>
+<span class="fc" id="L85">            CellStyle rateStyle = workbook.createCellStyle();</span>
+<span class="fc" id="L86">            rateStyle.setDataFormat(workbook.createDataFormat().getFormat(RATE_FORMAT));</span>
+
+<span class="fc" id="L88">            int columns = rows.stream().mapToInt(row -&gt; row.length).max().orElse(1);</span>
+<span class="fc" id="L89">            int[] widths = new int[columns];</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">            for (int rowIndex = 0; rowIndex &lt; rows.size(); rowIndex++) {</span>
+<span class="fc" id="L91">                Object[] values = rows.get(rowIndex);</span>
+<span class="fc" id="L92">                Row row = sheet.createRow(rowIndex);</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">                for (int column = 0; column &lt; values.length; column++) {</span>
+<span class="fc" id="L94">                    Cell cell = row.createCell(column);</span>
+<span class="fc" id="L95">                    widths[column] = Math.max(widths[column], write(cell, values[column], rateStyle));</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">                    if (rowIndex == 0) {</span>
+<span class="fc" id="L97">                        cell.setCellStyle(headerStyle);</span>
+                    }
+                }
+            }
+<span class="fc bfc" id="L101" title="All 2 branches covered.">            for (int column = 0; column &lt; columns; column++) {</span>
+<span class="fc" id="L102">                int chars = Math.min(Math.max(widths[column] + 2, MIN_COLUMN_CHARS), MAX_COLUMN_CHARS);</span>
+<span class="fc" id="L103">                sheet.setColumnWidth(column, chars * COLUMN_UNIT);</span>
+            }
+<span class="fc" id="L105">            sheet.createFreezePane(0, 1);</span>
+
+<span class="fc" id="L107">            workbook.write(out);</span>
+<span class="fc" id="L108">            return out.toByteArray();</span>
+<span class="nc" id="L109">        } catch (IOException e) {</span>
+<span class="nc" id="L110">            throw new UncheckedIOException(&quot;No se pudo generar el archivo Excel del reporte.&quot;, e);</span>
+        }
+    }
+
+    /**
+     * Escribe un valor en la celda.
+     *
+     * @return la cantidad de caracteres que ocupa, para calcular el ancho de la columna
+     */
+    private static int write(Cell cell, Object value, CellStyle rateStyle) {
+<span class="fc bfc" id="L120" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L121">            cell.setBlank();</span>
+<span class="fc" id="L122">            return 0;</span>
+        }
+<span class="fc bfc" id="L124" title="All 2 branches covered.">        if (value instanceof Double rate) {</span>
+<span class="fc" id="L125">            cell.setCellValue(rate);</span>
+<span class="fc" id="L126">            cell.setCellStyle(rateStyle);</span>
+<span class="fc" id="L127">            return RATE_FORMAT.length();</span>
+        }
+<span class="fc bfc" id="L129" title="All 2 branches covered.">        if (value instanceof Number number) {</span>
+<span class="fc" id="L130">            cell.setCellValue(number.doubleValue());</span>
+<span class="fc" id="L131">            return String.valueOf(number).length();</span>
+        }
+<span class="fc" id="L133">        String text = StringUtils.abbreviate(value.toString(), MAX_CELL_LENGTH);</span>
+<span class="fc" id="L134">        cell.setCellValue(text);</span>
+<span class="fc" id="L135">        return text.length();</span>
+    }
+
+    private static CellStyle headerStyle(XSSFWorkbook workbook) {
+<span class="fc" id="L139">        Font bold = workbook.createFont();</span>
+<span class="fc" id="L140">        bold.setBold(true);</span>
+<span class="fc" id="L141">        CellStyle style = workbook.createCellStyle();</span>
+<span class="fc" id="L142">        style.setFont(bold);</span>
+<span class="fc" id="L143">        style.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());</span>
+<span class="fc" id="L144">        style.setFillPattern(FillPatternType.SOLID_FOREGROUND);</span>
+<span class="fc" id="L145">        return style;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

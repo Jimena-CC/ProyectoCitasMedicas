@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReportingDataProvider.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">reporting-service</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.report</a> &gt; <span class="el_source">ReportingDataProvider.java</span></div><h1>ReportingDataProvider.java</h1><pre class="source lang-java linenums">package com.medicitas.api.report;
+import com.medicitas.api.common.BusinessException;
+import com.medicitas.api.common.ErrorCodes;
+import com.medicitas.api.common.ErrorResponse;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Gauge;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.List;
+@Service
+public class ReportingDataProvider {
+    private final RestClient core;
+    private final CircuitBreaker breaker;
+    private final SnapshotStore store;
+    private final MeterRegistry metrics;
+<span class="nc" id="L27">    public ReportingDataProvider(@Value(&quot;${reporting.core-url:http://api-service:8080}&quot;) String url,SnapshotStore store,MeterRegistry metrics){</span>
+<span class="nc" id="L28">        var factory=new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build());</span>
+<span class="nc" id="L29">        factory.setReadTimeout(Duration.ofSeconds(10));</span>
+<span class="nc" id="L30">        breaker=CoreCircuitBreaker.create();</span>
+<span class="nc bnc" id="L31" title="All 3 branches missed.">        Gauge.builder(&quot;medicitas.reporting.core.circuit.state&quot;, breaker, b -&gt; switch(b.getState()) {case OPEN, FORCED_OPEN -&gt; 1; case HALF_OPEN -&gt; 2; default -&gt; 0;}).register(metrics);</span>
+<span class="nc" id="L32">        breaker.getEventPublisher().onCallNotPermitted(event -&gt; metrics.counter(&quot;medicitas.reporting.core.rejected&quot;).increment());</span>
+<span class="nc" id="L33">        this.core=RestClient.builder().baseUrl(url).requestFactory(factory).build();this.store=store;this.metrics=metrics;</span>
+<span class="nc" id="L34">    }</span>
+    public ReportingSnapshot fetch(LocalDate from, LocalDate to,String authorization){
+<span class="nc bnc" id="L36" title="All 6 branches missed.">        if(authorization==null || !authorization.startsWith(&quot;Bearer &quot;) || authorization.length()&lt;=7)</span>
+<span class="nc" id="L37">            throw BusinessException.unauthorized(ErrorCodes.UNAUTHORIZED,&quot;Debes iniciar sesión para continuar.&quot;);</span>
+<span class="nc" id="L38">        ReportService.validateRange(from,to);</span>
+        ReportingSnapshot snapshot;
+        try {
+<span class="nc" id="L41">            snapshot=breaker.executeSupplier(() -&gt; core.get().uri(builder-&gt;builder.path(&quot;/internal/v1/reporting/snapshot&quot;).queryParam(&quot;from&quot;,from).queryParam(&quot;to&quot;,to).build())</span>
+<span class="nc" id="L42">                .header(&quot;Authorization&quot;,authorization).retrieve().body(ReportingSnapshot.class));</span>
+<span class="nc" id="L43">        } catch(RestClientResponseException e){</span>
+<span class="nc bnc" id="L44" title="All 4 branches missed.">            if(e.getStatusCode().value()==401 || e.getStatusCode().value()==403){</span>
+<span class="nc" id="L45">                ErrorResponse error=null;</span>
+<span class="nc" id="L46">                try{error=e.getResponseBodyAs(ErrorResponse.class);}catch(RuntimeException ignored){}</span>
+<span class="nc bnc" id="L47" title="All 4 branches missed.">                if(error!=null)throw new BusinessException(e.getStatusCode(),error.code(),error.message(),error.fields()==null?List.of():error.fields());</span>
+<span class="nc bnc" id="L48" title="All 2 branches missed.">                throw new BusinessException(e.getStatusCode(),e.getStatusCode().value()==401?ErrorCodes.UNAUTHORIZED:ErrorCodes.FORBIDDEN,&quot;No tienes autorización para realizar esta operación.&quot;,List.of());</span>
+            }
+<span class="nc" id="L50">            metrics.counter(&quot;medicitas.reporting.snapshot.errors&quot;).increment();throw unavailable();</span>
+<span class="nc" id="L51">        } catch(CallNotPermittedException | RestClientException e){metrics.counter(&quot;medicitas.reporting.snapshot.errors&quot;).increment();throw unavailable();}</span>
+<span class="nc bnc" id="L52" title="All 14 branches missed.">        if(snapshot==null || !from.equals(snapshot.from()) || !to.equals(snapshot.to()) || snapshot.appointments()==null || snapshot.slots()==null || snapshot.specialtyIds()==null || snapshot.locationIds()==null){</span>
+<span class="nc" id="L53">            metrics.counter(&quot;medicitas.reporting.snapshot.errors&quot;).increment();throw unavailable();</span>
+        }
+<span class="nc" id="L55">        var persisted=store.storeAndRead(snapshot);</span>
+<span class="nc" id="L56">        metrics.counter(&quot;medicitas.reporting.snapshot.success&quot;).increment();return persisted;</span>
+    }
+<span class="nc" id="L58">    private BusinessException unavailable(){return new BusinessException(HttpStatus.SERVICE_UNAVAILABLE,&quot;CORE_UNAVAILABLE&quot;,&quot;No se pudo actualizar el reporte. Inténtalo nuevamente.&quot;,List.of());}</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

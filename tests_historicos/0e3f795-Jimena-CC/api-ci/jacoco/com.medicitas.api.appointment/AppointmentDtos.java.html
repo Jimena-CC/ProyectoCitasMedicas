@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AppointmentDtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.appointment</a> &gt; <span class="el_source">AppointmentDtos.java</span></div><h1>AppointmentDtos.java</h1><pre class="source lang-java linenums">package com.medicitas.api.appointment;
+
+import com.medicitas.api.catalog.Doctor;
+import com.medicitas.api.common.Formats;
+import com.medicitas.api.schedule.Slot;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+
+public final class AppointmentDtos {
+
+    private static final String SELF_PAY = &quot;Particular&quot;;
+
+    private AppointmentDtos() {
+    }
+
+<span class="fc" id="L23">    public record AppointmentRequest(</span>
+            @NotNull(message = &quot;Falta identificar al paciente.&quot;)
+            Long patientId,
+
+            @NotNull(message = &quot;Selecciona un horario.&quot;)
+            Long slotId,
+
+            Long patientInsuranceId,
+
+            @NotBlank(message = &quot;Cuéntanos brevemente el motivo de tu consulta.&quot;)
+            @Size(max = 250, message = &quot;El motivo de consulta no puede superar los 250 caracteres.&quot;)
+            String visitReason) {
+    }
+
+<span class="fc" id="L37">    public record RescheduleRequest(</span>
+            @NotNull(message = &quot;Selecciona el nuevo horario.&quot;)
+            Long newSlotId) {
+    }
+
+<span class="fc" id="L42">    public record CancellationRequest(</span>
+            @Size(max = 200, message = &quot;El motivo no puede superar los 200 caracteres.&quot;)
+            String reason) {
+    }
+
+<span class="fc" id="L47">    public record AppointmentResponse(</span>
+            Long id,
+            String code,
+            AppointmentStatus status,
+            LocalDate date,
+            @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = Formats.TIME) LocalTime startTime,
+            @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = Formats.TIME) LocalTime endTime,
+            String specialty,
+            String location,
+            String room,
+            String doctor,
+            String coverage,
+            String visitReason,
+            int rescheduleCount,
+            @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = Formats.DATE_TIME) OffsetDateTime bookedAt) {
+
+        static AppointmentResponse from(Appointment appointment, ZoneId zone) {
+<span class="fc" id="L64">            Slot slot = appointment.getSlot();</span>
+<span class="fc" id="L65">            Doctor doctor = slot.getDoctor();</span>
+<span class="pc bpc" id="L66" title="1 of 2 branches missed.">            String coverage = appointment.getPatientInsurance() == null</span>
+<span class="fc" id="L67">                    ? SELF_PAY</span>
+<span class="pc" id="L68">                    : appointment.getPatientInsurance().getCoverageDescription();</span>
+<span class="fc" id="L69">            return new AppointmentResponse(appointment.getId(), appointment.getCode(), appointment.getStatus(),</span>
+<span class="fc" id="L70">                    slot.getDate(), slot.getStartTime(), slot.getEndTime(), doctor.getSpecialty().getName(),</span>
+<span class="fc" id="L71">                    slot.getLocation().getName(), slot.getRoom(), doctor.getFullName(), coverage,</span>
+<span class="fc" id="L72">                    appointment.getVisitReason(), appointment.getRescheduleCount(),</span>
+<span class="fc" id="L73">                    appointment.getBookedAt().atZone(zone).toOffsetDateTime());</span>
+        }
+    }
+
+<span class="fc" id="L77">    public record BookingResult(AppointmentResponse appointment, boolean created) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

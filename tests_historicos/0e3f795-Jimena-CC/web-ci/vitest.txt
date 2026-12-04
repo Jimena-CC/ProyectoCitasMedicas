@@ -1,0 +1,168 @@
+
+> medicitas-backoffice@0.0.0 test:coverage
+> vitest run --coverage
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90m/home/runner/work/ProyectoCitasMedicas/ProyectoCitasMedicas/web[39m
+      [2mCoverage enabled with [22m[33mv8[39m
+
+ [32m✓[39m src/lib/api/__tests__/client.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m src/features/admission/__tests__/documents-and-patients.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m src/features/auth/__tests__/login-page.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 652[2mms[22m[39m
+ [32m✓[39m src/features/doctor/__tests__/agenda-date.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m src/lib/__tests__/formatters.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m src/lib/__tests__/session.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/features/auth/__tests__/roles.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/components/__tests__/appointment-status-badge.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 36[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m8 passed[39m[22m[90m (8)[39m
+[2m      Tests [22m [1m[32m28 passed[39m[22m[90m (28)[39m
+[2m   Start at [22m 21:35:56
+[2m   Duration [22m 4.48s[2m (environment 51%, setup 22%, import 11%, tests 8%, transform 4%, worker 3%)[22m
+
+[2mEnvironment [22m [33mjsdom was created 8 times[39m[2m · 4.95s total, 51% of tracked time[22m
+[2m            [22m [2mcreate it once per worker with [22m[33mpool: 'vmThreads'[39m[2m (keeps per-file isolation) or [22m[33misolate: false[39m[2m (shares it across files)[22m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#test-environments[22m
+
+[34m % [39m[2mCoverage report from [22m[33mv8[39m
+-------------------|---------|----------|---------|---------|-------------------
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-------------------|---------|----------|---------|---------|-------------------
+All files          |   12.09 |     9.76 |    9.36 |   11.97 |                   
+ app               |       0 |        0 |       0 |       0 |                   
+  app-shell.tsx    |       0 |      100 |       0 |       0 | 11                
+  navigation.ts    |       0 |      100 |       0 |       0 | 36-66             
+  router.tsx       |       0 |      100 |     100 |       0 | 22                
+  sidebar.tsx      |       0 |        0 |       0 |       0 | 14-95             
+ app/pages         |       0 |        0 |       0 |       0 |                   
+  ...dden-page.tsx |       0 |      100 |       0 |       0 | 14-15             
+  ...ound-page.tsx |       0 |      100 |       0 |       0 | 13-14             
+  ...-redirect.tsx |       0 |      100 |       0 |       0 | 8-9               
+  ...rror-page.tsx |       0 |        0 |       0 |       0 | 9-24              
+  ...tion-page.tsx |       0 |        0 |       0 |       0 | 15                
+ components        |    7.89 |     2.39 |    6.66 |       9 |                   
+  ...tus-badge.tsx |     100 |      100 |     100 |     100 |                   
+  brand-logo.tsx   |     100 |    66.66 |     100 |     100 | 31                
+  card.tsx         |       0 |        0 |       0 |       0 | 12-29             
+  ...irm-modal.tsx |       0 |        0 |       0 |       0 | 17-86             
+  data-table.tsx   |       0 |        0 |       0 |       0 | 60-264            
+  empty-state.tsx  |       0 |        0 |       0 |       0 | 18                
+  form-field.tsx   |       0 |        0 |       0 |       0 | 31-136            
+  ...ing-state.tsx |       0 |        0 |       0 |       0 | 9-40              
+  notify.tsx       |       0 |        0 |       0 |       0 | 8-36              
+  page-header.tsx  |       0 |        0 |       0 |       0 | 17-21             
+  ...-on-modal.tsx |       0 |        0 |       0 |       0 | 5-31              
+ features/admin    |       0 |      100 |       0 |       0 |                   
+  queries.ts       |       0 |      100 |       0 |       0 | 7-43              
+  routes.tsx       |       0 |      100 |       0 |       0 | 25-31             
+ ...es/admin/audit |       0 |        0 |       0 |       0 |                   
+  audit-labels.ts  |       0 |        0 |       0 |       0 | 5-77              
+  audit-page.tsx   |       0 |        0 |       0 |       0 | 24-294            
+ ...dit/components |       0 |        0 |       0 |       0 |                   
+  ...ion-badge.tsx |       0 |      100 |       0 |       0 | 4-13              
+  ...ail-modal.tsx |       0 |        0 |       0 |       0 | 18-29             
+  ...t-filters.tsx |       0 |        0 |       0 |       0 | 19-155            
+  ...user-cell.tsx |       0 |        0 |       0 |       0 | 8-27              
+ ...min/components |       0 |        0 |       0 |       0 |                   
+  active-badge.tsx |       0 |        0 |       0 |       0 | 5                 
+  ...or-select.tsx |       0 |        0 |       0 |       0 | 22-45             
+  form-errors.ts   |       0 |        0 |       0 |       0 | 15-29             
+  form-modal.tsx   |       0 |        0 |       0 |       0 | 44-57             
+  ...ord-field.tsx |       0 |        0 |       0 |       0 | 19-38             
+  role-badge.tsx   |       0 |      100 |       0 |       0 | 5-13              
+  search-input.tsx |       0 |        0 |       0 |       0 | 16-21             
+  switch-field.tsx |       0 |        0 |       0 |       0 | 15                
+  ...arch-param.ts |       0 |        0 |       0 |       0 | 9-27              
+ .../admin/doctors |       0 |        0 |       0 |       0 |                   
+  ...orm-modal.tsx |       0 |        0 |       0 |       0 | 15-201            
+  doctors-page.tsx |       0 |        0 |       0 |       0 | 19-156            
+ .../admin/reports |       0 |        0 |       0 |       0 |                   
+  ...tments-csv.ts |       0 |        0 |       0 |       0 | 9-44              
+  ...ments-tab.tsx |       0 |        0 |       0 |       0 | 29-129            
+  no-show-tab.tsx  |       0 |        0 |       0 |       0 | 20-106            
+  ...pancy-tab.tsx |       0 |        0 |       0 |       0 | 19-90             
+  report-format.ts |       0 |        0 |       0 |       0 | 5-10              
+  report-range.ts  |       0 |        0 |       0 |       0 | 7-54              
+  reports-page.tsx |       0 |        0 |       0 |       0 | 17-152            
+ ...rts/components |       0 |        0 |       0 |       0 |                   
+  ...sv-button.tsx |       0 |        0 |       0 |       0 | 9-58              
+  ...sx-button.tsx |       0 |        0 |       0 |       0 | 10-47             
+  rate-bar.tsx     |       0 |        0 |       0 |       0 | 6-24              
+  report-error.tsx |       0 |      100 |       0 |       0 | 10                
+  ...t-filters.tsx |       0 |        0 |       0 |       0 | 11-93             
+  stat-card.tsx    |       0 |        0 |       0 |       0 | 8-32              
+  ...bar-chart.tsx |       0 |        0 |       0 |       0 | 12-39             
+ ...dmin/schedules |       0 |        0 |       0 |       0 |                   
+  ...ules-page.tsx |       0 |        0 |       0 |       0 | 24-238            
+  ...tion-form.tsx |       0 |        0 |       0 |       0 | 20-287            
+  slots-table.tsx  |       0 |        0 |       0 |       0 | 25-158            
+ ...in/specialties |       0 |        0 |       0 |       0 |                   
+  ...ties-page.tsx |       0 |        0 |       0 |       0 | 22-142            
+  ...orm-modal.tsx |       0 |        0 |       0 |       0 | 17-203            
+ ...es/admin/users |       0 |        0 |       0 |       0 |                   
+  ...ord-modal.tsx |       0 |        0 |       0 |       0 | 21-79             
+  ...orm-modal.tsx |       0 |        0 |       0 |       0 | 17-220            
+  users-page.tsx   |       0 |        0 |       0 |       0 | 31-259            
+ ...ures/admission |       0 |        0 |       0 |       0 |                   
+  ...ents-page.tsx |       0 |      100 |       0 |       0 | 16-27             
+  ...ment-page.tsx |       0 |        0 |       0 |       0 | 40-522            
+  ...eate-page.tsx |       0 |        0 |       0 |       0 | 30-315            
+  ...tail-page.tsx |       0 |        0 |       0 |       0 | 42-214            
+  ...arch-page.tsx |       0 |      100 |       0 |       0 | 14-34             
+  routes.tsx       |       0 |      100 |       0 |       0 | 22-28             
+ ...ion/components |       0 |        0 |       0 |       0 |                   
+  ...t-actions.tsx |       0 |        0 |       0 |       0 | 30-263            
+  ...nts-table.tsx |       0 |        0 |       0 |       0 | 42-156            
+  ...ty-picker.tsx |       0 |        0 |       0 |       0 | 17-198            
+  ...age-table.tsx |       0 |        0 |       0 |       0 | 14-82             
+  ...ance-form.tsx |       0 |        0 |       0 |       0 | 26-173            
+  ...ointments.tsx |       0 |        0 |       0 |       0 | 27-83             
+  ...p-section.tsx |       0 |        0 |       0 |       0 | 42-87             
+  ...arch-form.tsx |       0 |        0 |       0 |       0 | 43-106            
+  ...mary-card.tsx |       0 |        0 |       0 |       0 | 26-88             
+ ...dmission/hooks |       0 |        0 |       0 |       0 |                   
+  ...nt-actions.ts |       0 |        0 |       0 |       0 | 26-38             
+  use-patient.ts   |       0 |        0 |       0 |       0 | 15-95             
+  ...gle-submit.ts |       0 |        0 |       0 |       0 | 13-20             
+ .../admission/lib |   75.86 |    84.44 |   58.33 |   73.91 |                   
+  documents.ts     |   82.75 |    83.87 |    87.5 |   85.71 | 19-21             
+  patients.ts      |   68.96 |    85.71 |   43.75 |      64 | 11-19,45,55-60    
+ features/auth     |   52.14 |    56.17 |   47.22 |   54.16 |                   
+  auth-context.ts  |     100 |      100 |     100 |     100 |                   
+  ...-provider.tsx |   78.94 |    81.81 |   71.42 |   81.25 | 19-20,37          
+  idle-logout.tsx  |       0 |        0 |       0 |       0 | 8-82              
+  login-page.tsx   |   95.55 |       80 |     100 |      95 | 45,78             
+  require-auth.tsx |       0 |        0 |       0 |       0 | 10-17             
+  require-role.tsx |       0 |        0 |       0 |       0 | 13-15             
+  roles.ts         |     100 |       80 |     100 |     100 | 11,33             
+  use-auth.ts      |    37.5 |       25 |      50 |      50 | 18-20             
+ features/doctor   |      17 |    12.34 |   26.92 |   13.95 |                   
+  agenda-date.ts   |     100 |    83.33 |     100 |     100 | 18,41             
+  agenda-page.tsx  |       0 |        0 |       0 |       0 | 26-226            
+  routes.tsx       |       0 |      100 |     100 |       0 | 12                
+ ...tor/components |       0 |        0 |       0 |       0 |                   
+  ...a-summary.tsx |       0 |        0 |       0 |       0 | 29-53             
+  agenda-table.tsx |       0 |        0 |       0 |       0 | 22-333            
+  ...nce-modal.tsx |       0 |        0 |       0 |       0 | 9-90              
+  ...navigator.tsx |       0 |        0 |       0 |       0 | 22-41             
+ hooks             |       0 |        0 |       0 |       0 |                   
+  ...b-observer.ts |       0 |        0 |       0 |       0 | 8-50              
+ lib               |   82.88 |    66.26 |   93.54 |   85.71 |                   
+  cn.ts            |     100 |      100 |     100 |     100 |                   
+  formatters.ts    |   87.75 |    77.35 |   92.85 |   91.89 | 42-43,60          
+  polymorphic.ts   |       0 |        0 |       0 |       0 |                   
+  query.ts         |       0 |        0 |       0 |       0 | 10-15             
+  ...-children.tsx |     100 |     87.5 |     100 |     100 | 50                
+  session.ts       |   78.57 |    41.17 |     100 |   80.55 | 32-40             
+  tv.ts            |     100 |      100 |     100 |     100 |                   
+ lib/api           |   43.66 |    62.35 |      25 |   42.63 |                   
+  admin.ts         |       0 |        0 |       0 |       0 | 27-118            
+  auth.ts          |       0 |      100 |       0 |       0 | 6-14              
+  catalog.ts       |       0 |      100 |       0 |       0 | 17-35             
+  client.ts        |   65.26 |    65.43 |      64 |   67.07 | ...90-191,201-219 
+  doctor.ts        |       0 |      100 |       0 |       0 | 11-19             
+  front-desk.ts    |       0 |        0 |       0 |       0 | 21-63             
+  index.ts         |       0 |        0 |       0 |       0 |                   
+  reports.ts       |       0 |        0 |       0 |       0 | 15-56             
+  types.ts         |       0 |        0 |       0 |       0 |                   
+-------------------|---------|----------|---------|---------|-------------------

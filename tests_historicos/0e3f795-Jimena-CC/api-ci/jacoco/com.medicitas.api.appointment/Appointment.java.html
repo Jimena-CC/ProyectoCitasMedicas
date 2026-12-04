@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Appointment.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.appointment</a> &gt; <span class="el_source">Appointment.java</span></div><h1>Appointment.java</h1><pre class="source lang-java linenums">package com.medicitas.api.appointment;
+
+import com.medicitas.api.patient.Patient;
+import com.medicitas.api.patient.PatientInsurance;
+import com.medicitas.api.schedule.Slot;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+
+import java.time.Instant;
+import java.util.UUID;
+
+@Entity
+@Table(name = &quot;appointment&quot;)
+public class Appointment {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = &quot;id&quot;)
+    private Long id;
+
+    @Column(name = &quot;code&quot;, nullable = false, unique = true, length = 12)
+    private String code;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = &quot;patient_id&quot;, nullable = false)
+    private Patient patient;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = &quot;slot_id&quot;, nullable = false)
+    private Slot slot;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = &quot;patient_insurance_id&quot;)
+    private PatientInsurance patientInsurance;
+
+    @Column(name = &quot;visit_reason&quot;, nullable = false, length = 250)
+    private String visitReason;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = &quot;status&quot;, nullable = false, length = 12)
+    private AppointmentStatus status;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = &quot;booking_channel&quot;, nullable = false, length = 10)
+    private BookingChannel bookingChannel;
+
+    /** Clave enviada por el cliente en la cabecera Idempotency-Key (RNF-07). */
+    @Column(name = &quot;idempotency_key&quot;, nullable = false, unique = true)
+    private UUID idempotencyKey;
+
+<span class="fc" id="L60">    @Column(name = &quot;reschedule_count&quot;, nullable = false)</span>
+<span class="fc" id="L61">    private Short rescheduleCount = 0;</span>
+
+    @Column(name = &quot;booked_at&quot;, nullable = false)
+    private Instant bookedAt;
+
+    @Column(name = &quot;updated_at&quot;, nullable = false)
+    private Instant updatedAt;
+
+<span class="fc" id="L69">    protected Appointment() {</span>
+<span class="fc" id="L70">    }</span>
+
+    public Appointment(String code, Patient patient, Slot slot, PatientInsurance patientInsurance, String visitReason,
+<span class="fc" id="L73">                       BookingChannel bookingChannel, UUID idempotencyKey, Instant bookedAt) {</span>
+<span class="fc" id="L74">        this.code = code;</span>
+<span class="fc" id="L75">        this.patient = patient;</span>
+<span class="fc" id="L76">        this.slot = slot;</span>
+<span class="fc" id="L77">        this.patientInsurance = patientInsurance;</span>
+<span class="fc" id="L78">        this.visitReason = visitReason;</span>
+<span class="fc" id="L79">        this.bookingChannel = bookingChannel;</span>
+<span class="fc" id="L80">        this.idempotencyKey = idempotencyKey;</span>
+<span class="fc" id="L81">        this.status = AppointmentStatus.BOOKED;</span>
+<span class="fc" id="L82">        this.bookedAt = bookedAt;</span>
+<span class="fc" id="L83">        this.updatedAt = bookedAt;</span>
+<span class="fc" id="L84">    }</span>
+
+    public void reschedule(Slot newSlot, Instant now) {
+<span class="fc" id="L87">        this.slot = newSlot;</span>
+<span class="fc" id="L88">        this.rescheduleCount = (short) (rescheduleCount + 1);</span>
+<span class="fc" id="L89">        this.updatedAt = now;</span>
+<span class="fc" id="L90">    }</span>
+
+    public void cancel(Instant now) {
+<span class="fc" id="L93">        this.status = AppointmentStatus.CANCELLED;</span>
+<span class="fc" id="L94">        this.updatedAt = now;</span>
+<span class="fc" id="L95">    }</span>
+
+    // Issue #45: módulos de médico y admisión
+    /**
+     * Registra el resultado de la atención: el paciente fue atendido o no se presentó.
+     * No valida el estado previo ni la fecha; esas reglas viven en {@code DoctorAgendaService}.
+     *
+     * @param outcome {@link AppointmentStatus#ATTENDED} o {@link AppointmentStatus#NO_SHOW}
+     * @param now     instante del registro; queda como {@code updatedAt}
+     * @throws IllegalArgumentException si {@code outcome} no es un resultado de asistencia
+     */
+    public void registerAttendance(AppointmentStatus outcome, Instant now) {
+<span class="fc bfc" id="L107" title="All 4 branches covered.">        if (outcome != AppointmentStatus.ATTENDED &amp;&amp; outcome != AppointmentStatus.NO_SHOW) {</span>
+<span class="fc" id="L108">            throw new IllegalArgumentException(&quot;El resultado de asistencia debe ser ATTENDED o NO_SHOW: &quot; + outcome);</span>
+        }
+<span class="fc" id="L110">        this.status = outcome;</span>
+<span class="fc" id="L111">        this.updatedAt = now;</span>
+<span class="fc" id="L112">    }</span>
+
+    /**
+     * Indica si la cita ya tiene registrado su resultado de asistencia.
+     *
+     * @return {@code true} si el estado es {@link AppointmentStatus#ATTENDED} o {@link AppointmentStatus#NO_SHOW}
+     */
+    public boolean hasAttendanceRegistered() {
+<span class="fc bfc" id="L120" title="All 4 branches covered.">        return status == AppointmentStatus.ATTENDED || status == AppointmentStatus.NO_SHOW;</span>
+    }
+
+    public Long getId() {
+<span class="fc" id="L124">        return id;</span>
+    }
+
+    public String getCode() {
+<span class="fc" id="L128">        return code;</span>
+    }
+
+    public Patient getPatient() {
+<span class="fc" id="L132">        return patient;</span>
+    }
+
+    public Slot getSlot() {
+<span class="fc" id="L136">        return slot;</span>
+    }
+
+    public PatientInsurance getPatientInsurance() {
+<span class="fc" id="L140">        return patientInsurance;</span>
+    }
+
+    public String getVisitReason() {
+<span class="fc" id="L144">        return visitReason;</span>
+    }
+
+    public AppointmentStatus getStatus() {
+<span class="fc" id="L148">        return status;</span>
+    }
+
+    public BookingChannel getBookingChannel() {
+<span class="fc" id="L152">        return bookingChannel;</span>
+    }
+
+    public UUID getIdempotencyKey() {
+<span class="nc" id="L156">        return idempotencyKey;</span>
+    }
+
+    public Short getRescheduleCount() {
+<span class="fc" id="L160">        return rescheduleCount;</span>
+    }
+
+    public Instant getBookedAt() {
+<span class="fc" id="L164">        return bookedAt;</span>
+    }
+
+    public Instant getUpdatedAt() {
+<span class="fc" id="L168">        return updatedAt;</span>
+    }
+
+    // Issue #46: resultado de la atención (usado por los datos de demostración y los reportes)
+
+    /**
+     * Cierra una cita reservada con su resultado: atendida o no asistió.
+     *
+     * @param outcome {@link AppointmentStatus#ATTENDED} o {@link AppointmentStatus#NO_SHOW}
+     * @param now     instante del registro
+     * @throws IllegalArgumentException si el resultado no es atendida ni inasistencia
+     * @throws IllegalStateException    si la cita no está reservada
+     */
+    public void registerOutcome(AppointmentStatus outcome, Instant now) {
+<span class="pc bpc" id="L182" title="1 of 4 branches missed.">        if (outcome != AppointmentStatus.ATTENDED &amp;&amp; outcome != AppointmentStatus.NO_SHOW) {</span>
+<span class="nc" id="L183">            throw new IllegalArgumentException(&quot;El resultado de la atención debe ser ATTENDED o NO_SHOW&quot;);</span>
+        }
+<span class="pc bpc" id="L185" title="1 of 2 branches missed.">        if (status != AppointmentStatus.BOOKED) {</span>
+<span class="nc" id="L186">            throw new IllegalStateException(&quot;Solo una cita reservada puede registrar su resultado&quot;);</span>
+        }
+<span class="fc" id="L188">        this.status = outcome;</span>
+<span class="fc" id="L189">        this.updatedAt = now;</span>
+<span class="fc" id="L190">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

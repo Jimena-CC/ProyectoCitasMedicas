@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuditAction.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.audit</a> &gt; <span class="el_source">AuditAction.java</span></div><h1>AuditAction.java</h1><pre class="source lang-java linenums">package com.medicitas.api.audit;
+
+/**
+ * Acciones registradas en {@code audit_log}. Cada acción declara la entidad sobre la que actúa.
+ */
+<span class="fc" id="L6">public enum AuditAction {</span>
+
+    /** Reserva de una cita (RF-06), desde el kiosko o por el personal. */
+<span class="fc" id="L9">    APPOINTMENT_BOOKED(AuditEntities.APPOINTMENT),</span>
+
+    /** Reprogramación de una cita a otro cupo (RF-09). */
+<span class="fc" id="L12">    APPOINTMENT_RESCHEDULED(AuditEntities.APPOINTMENT),</span>
+
+    /** Anulación de una cita (RF-10). */
+<span class="fc" id="L15">    APPOINTMENT_CANCELLED(AuditEntities.APPOINTMENT),</span>
+
+    /** Inicio de sesión correcto de un usuario del personal. */
+<span class="fc" id="L18">    USER_LOGGED_IN(AuditEntities.APP_USER),</span>
+
+    // Issue #46: administración (usuarios, catálogos y agendas)
+
+    /** Alta de un usuario del personal por el administrador. */
+<span class="fc" id="L23">    USER_CREATED(AuditEntities.APP_USER),</span>
+
+    /** Cambio de perfil, médico vinculado o reactivación de un usuario. */
+<span class="fc" id="L26">    USER_UPDATED(AuditEntities.APP_USER),</span>
+
+    /** Desactivación de un usuario: deja de poder iniciar sesión. */
+<span class="fc" id="L29">    USER_DEACTIVATED(AuditEntities.APP_USER),</span>
+
+    /** Restablecimiento de la contraseña de un usuario por el administrador. */
+<span class="fc" id="L32">    USER_PASSWORD_CHANGED(AuditEntities.APP_USER),</span>
+
+    /** Alta de una especialidad y de las sedes donde se atiende. */
+<span class="fc" id="L35">    SPECIALTY_CREATED(AuditEntities.SPECIALTY),</span>
+
+    /** Cambio de datos, sedes o estado de una especialidad. */
+<span class="fc" id="L38">    SPECIALTY_UPDATED(AuditEntities.SPECIALTY),</span>
+
+    /** Alta de un médico. */
+<span class="fc" id="L41">    DOCTOR_CREATED(AuditEntities.DOCTOR),</span>
+
+    /** Cambio de datos, especialidad o estado de un médico. */
+<span class="fc" id="L44">    DOCTOR_UPDATED(AuditEntities.DOCTOR),</span>
+
+    /** Generación de cupos de agenda para un médico en una sede. */
+<span class="fc" id="L47">    SLOTS_GENERATED(AuditEntities.SLOT),</span>
+
+    /** Bloqueo de un cupo libre para que no se pueda reservar. */
+<span class="fc" id="L50">    SLOT_BLOCKED(AuditEntities.SLOT),</span>
+
+    /** Desbloqueo de un cupo: vuelve a estar disponible. */
+<span class="fc" id="L53">    SLOT_UNBLOCKED(AuditEntities.SLOT),</span>
+
+    // Issue #45: módulos de médico y admisión
+    /** Registro de asistencia o inasistencia de una cita por el médico (CU-012). */
+<span class="fc" id="L57">    ATTENDANCE_REGISTERED(AuditEntities.APPOINTMENT);</span>
+
+    private final String entity;
+
+<span class="fc" id="L61">    AuditAction(String entity) {</span>
+<span class="fc" id="L62">        this.entity = entity;</span>
+<span class="fc" id="L63">    }</span>
+
+    /**
+     * Nombre de la entidad afectada, tal como se guarda en la columna {@code entity}.
+     *
+     * @return el nombre de la entidad
+     */
+    public String entity() {
+<span class="fc" id="L71">        return entity;</span>
+    }
+
+    /**
+     * Nombres de entidad usados en la columna {@code entity} de {@code audit_log}.
+     */
+    public static final class AuditEntities {
+
+        /** Cita médica (tabla {@code appointment}). */
+        public static final String APPOINTMENT = &quot;APPOINTMENT&quot;;
+
+        /** Usuario del personal (tabla {@code app_user}). */
+        public static final String APP_USER = &quot;APP_USER&quot;;
+
+        // Issue #46: entidades del catálogo y de la agenda
+
+        /** Especialidad (tabla {@code specialty}). */
+        public static final String SPECIALTY = &quot;SPECIALTY&quot;;
+
+        /** Médico (tabla {@code doctor}). */
+        public static final String DOCTOR = &quot;DOCTOR&quot;;
+
+        /** Cupo de agenda (tabla {@code slot}). */
+        public static final String SLOT = &quot;SLOT&quot;;
+
+        private AuditEntities() {
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

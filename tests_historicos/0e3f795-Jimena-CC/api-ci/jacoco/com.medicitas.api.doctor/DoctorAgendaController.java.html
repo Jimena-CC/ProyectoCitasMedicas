@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DoctorAgendaController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.doctor</a> &gt; <span class="el_source">DoctorAgendaController.java</span></div><h1>DoctorAgendaController.java</h1><pre class="source lang-java linenums">package com.medicitas.api.doctor;
+
+import com.medicitas.api.doctor.DoctorDtos.AgendaItemResponse;
+import com.medicitas.api.doctor.DoctorDtos.AgendaResponse;
+import com.medicitas.api.doctor.DoctorDtos.AttendanceRequest;
+import com.medicitas.api.security.ClinicSecurityScheme;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDate;
+
+/**
+ * Panel del médico (solo rol {@code DOCTOR}): agenda del día y registro de asistencia.
+ */
+@RestController
+@RequestMapping(&quot;/api/v1/doctor&quot;)
+@Tag(name = &quot;Médico&quot;, description = &quot;Agenda del día del médico autenticado y registro de asistencia&quot;)
+@SecurityRequirement(name = ClinicSecurityScheme.BEARER)
+public class DoctorAgendaController {
+
+    private final DoctorAgendaService doctorAgendaService;
+
+<span class="fc" id="L34">    public DoctorAgendaController(DoctorAgendaService doctorAgendaService) {</span>
+<span class="fc" id="L35">        this.doctorAgendaService = doctorAgendaService;</span>
+<span class="fc" id="L36">    }</span>
+
+    /**
+     * Agenda del médico autenticado.
+     *
+     * @param date fecha consultada; por defecto hoy en la zona horaria de la clínica
+     * @return la agenda con su resumen y sus citas en orden de hora
+     */
+    @GetMapping(&quot;/agenda&quot;)
+    @Operation(summary = &quot;Consultar la agenda del médico autenticado; por defecto la de hoy (RF-20, CU-011)&quot;)
+    public AgendaResponse agenda(
+            @Parameter(description = &quot;Fecha en formato YYYY-MM-DD; por defecto hoy&quot;)
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+<span class="fc" id="L49">        return doctorAgendaService.agendaOfDay(date);</span>
+    }
+
+    /**
+     * Registra si el paciente fue atendido o no se presentó.
+     *
+     * @param id      cita del médico autenticado
+     * @param request resultado y nota opcional
+     * @return el item de agenda actualizado
+     */
+    @PatchMapping(&quot;/appointments/{id}/attendance&quot;)
+    @Operation(summary = &quot;Registrar asistencia o inasistencia de una cita reservada de hoy o de días pasados (RF-21, CU-012)&quot;)
+    public AgendaItemResponse registerAttendance(@PathVariable Long id, @Valid @RequestBody AttendanceRequest request) {
+<span class="fc" id="L62">        return doctorAgendaService.registerAttendance(id, request);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

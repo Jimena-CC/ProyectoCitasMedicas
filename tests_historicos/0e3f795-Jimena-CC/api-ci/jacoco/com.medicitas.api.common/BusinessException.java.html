@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BusinessException.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.common</a> &gt; <span class="el_source">BusinessException.java</span></div><h1>BusinessException.java</h1><pre class="source lang-java linenums">package com.medicitas.api.common;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+
+import java.util.List;
+
+/**
+ * Error de negocio con un código del contrato y un mensaje apto para el paciente.
+ */
+public class BusinessException extends RuntimeException {
+
+<span class="fc" id="L13">    private static final HttpStatusCode UNPROCESSABLE = HttpStatusCode.valueOf(422);</span>
+
+    private final HttpStatusCode status;
+    private final String code;
+    private final List&lt;ErrorResponse.FieldError&gt; fields;
+
+    public BusinessException(HttpStatusCode status, String code, String message, List&lt;ErrorResponse.FieldError&gt; fields) {
+<span class="fc" id="L20">        super(message);</span>
+<span class="fc" id="L21">        this.status = status;</span>
+<span class="fc" id="L22">        this.code = code;</span>
+<span class="fc" id="L23">        this.fields = List.copyOf(fields);</span>
+<span class="fc" id="L24">    }</span>
+
+    public static BusinessException notFound(String code, String message) {
+<span class="fc" id="L27">        return new BusinessException(HttpStatus.NOT_FOUND, code, message, List.of());</span>
+    }
+
+    public static BusinessException conflict(String code, String message) {
+<span class="fc" id="L31">        return new BusinessException(HttpStatus.CONFLICT, code, message, List.of());</span>
+    }
+
+    public static BusinessException ruleViolated(String code, String message) {
+<span class="fc" id="L35">        return new BusinessException(UNPROCESSABLE, code, message, List.of());</span>
+    }
+
+    /**
+     * Error {@code 401}: no hay sesión o las credenciales no son válidas.
+     *
+     * @param code    código del contrato, por ejemplo {@link ErrorCodes#UNAUTHORIZED}
+     * @param message mensaje para el usuario
+     * @return la excepción
+     */
+    public static BusinessException unauthorized(String code, String message) {
+<span class="fc" id="L46">        return new BusinessException(HttpStatus.UNAUTHORIZED, code, message, List.of());</span>
+    }
+
+    /**
+     * Error {@code 403}: hay sesión pero el usuario no puede realizar la acción.
+     *
+     * @param code    código del contrato, por ejemplo {@link ErrorCodes#FORBIDDEN}
+     * @param message mensaje para el usuario
+     * @return la excepción
+     */
+    public static BusinessException forbidden(String code, String message) {
+<span class="fc" id="L57">        return new BusinessException(HttpStatus.FORBIDDEN, code, message, List.of());</span>
+    }
+
+    public static BusinessException invalidData(String field, String message) {
+<span class="fc" id="L61">        return new BusinessException(HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_DATA, message,</span>
+<span class="fc" id="L62">                List.of(new ErrorResponse.FieldError(field, message)));</span>
+    }
+
+    public HttpStatusCode getStatus() {
+<span class="fc" id="L66">        return status;</span>
+    }
+
+    public String getCode() {
+<span class="fc" id="L70">        return code;</span>
+    }
+
+    public List&lt;ErrorResponse.FieldError&gt; getFields() {
+<span class="fc" id="L74">        return fields;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

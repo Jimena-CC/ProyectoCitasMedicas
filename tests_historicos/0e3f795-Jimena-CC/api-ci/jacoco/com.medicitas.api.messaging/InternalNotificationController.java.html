@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>InternalNotificationController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.messaging</a> &gt; <span class="el_source">InternalNotificationController.java</span></div><h1>InternalNotificationController.java</h1><pre class="source lang-java linenums">package com.medicitas.api.messaging;
+import org.springframework.context.annotation.Profile;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import io.swagger.v3.oas.annotations.Hidden;
+
+@RestController
+@Hidden
+@Profile(&quot;broker-publisher&quot;)
+@RequestMapping(&quot;/internal/v1/notifications&quot;)
+public class InternalNotificationController {
+    private final NotificationStateService state;
+    private final byte[] secret;
+<span class="nc" id="L18">    public InternalNotificationController(NotificationStateService state, @Value(&quot;${internal.notification.token}&quot;) String token) {</span>
+<span class="nc bnc" id="L19" title="All 2 branches missed.">        if(token.length()&lt;32) throw new IllegalArgumentException(&quot;INTERNAL_NOTIFICATION_TOKEN debe tener al menos 32 caracteres&quot;);</span>
+<span class="nc" id="L20">        this.state=state; this.secret=token.getBytes(StandardCharsets.UTF_8);</span>
+<span class="nc" id="L21">    }</span>
+    @PostMapping(&quot;/outcome&quot;)
+    public ResponseEntity&lt;String&gt; outcome(@RequestHeader(value=&quot;X-Internal-Token&quot;,defaultValue=&quot;&quot;) String token, @RequestBody Outcome request) {
+<span class="nc bnc" id="L24" title="All 2 branches missed.">        if(!MessageDigest.isEqual(secret,token.getBytes(StandardCharsets.UTF_8))) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();</span>
+<span class="nc bnc" id="L25" title="All 16 branches missed.">        if(request.eventId()&lt;1 || request.notificationId()&lt;1 || request.attempt()&lt;0 || request.attempt()&gt;100 || request.maxAttempts()&lt;1 || request.maxAttempts()&gt;100 || request.retryMinutes()&lt;1 || request.retryMinutes()&gt;1440) return ResponseEntity.badRequest().build();</span>
+<span class="nc" id="L26">        return ResponseEntity.ok(state.apply(request));</span>
+    }
+<span class="nc" id="L28">    public record Outcome(long eventId,long notificationId,int attempt,boolean simulatedFailure,int maxAttempts,int retryMinutes) {}</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

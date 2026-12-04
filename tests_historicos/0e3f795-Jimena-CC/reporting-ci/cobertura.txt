@@ -1,0 +1,1 @@
+Cobertura: 46.4% (1605 de 3461 instrucciones)

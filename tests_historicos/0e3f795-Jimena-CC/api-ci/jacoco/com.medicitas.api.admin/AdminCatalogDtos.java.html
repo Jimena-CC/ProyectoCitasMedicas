@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdminCatalogDtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.admin</a> &gt; <span class="el_source">AdminCatalogDtos.java</span></div><h1>AdminCatalogDtos.java</h1><pre class="source lang-java linenums">package com.medicitas.api.admin;
+
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.util.List;
+
+/**
+ * Cuerpos JSON de la administración del catálogo: sedes, especialidades y médicos (issue #46).
+ */
+public final class AdminCatalogDtos {
+
+    private AdminCatalogDtos() {
+    }
+
+    /**
+     * Sede para los formularios del administrador; incluye las inactivas.
+     *
+     * @param id       identificador
+     * @param code     código corto, por ejemplo {@code SI}
+     * @param name     nombre
+     * @param address  dirección
+     * @param district distrito
+     * @param phone    teléfono o {@code null}
+     * @param active   si la sede atiende
+     */
+<span class="fc" id="L30">    public record LocationDetail(Long id, String code, String name, String address, String district, String phone,</span>
+                                 boolean active) {
+    }
+
+    /**
+     * Sede donde se atiende una especialidad.
+     *
+     * @param id   identificador de la sede
+     * @param code código corto
+     * @param name nombre
+     */
+<span class="fc" id="L41">    public record LocationRef(Long id, String code, String name) {</span>
+    }
+
+    /**
+     * Especialidad con las sedes donde se atiende (relaciones activas).
+     *
+     * @param id                 identificador
+     * @param name               nombre único
+     * @param description        descripción visible en el kiosko
+     * @param appointmentMinutes duración de cada cita en minutos
+     * @param active             si se ofrece en el kiosko
+     * @param locations          sedes que la atienden
+     */
+<span class="fc" id="L54">    public record SpecialtyDetail(Long id, String name, String description, int appointmentMinutes, boolean active,</span>
+                                  List&lt;LocationRef&gt; locations) {
+    }
+
+    /**
+     * Alta o edición de una especialidad.
+     *
+     * @param name               nombre único (sin distinguir mayúsculas)
+     * @param description        descripción, opcional
+     * @param appointmentMinutes duración de cada cita, entre 5 y 240 minutos
+     * @param locationIds        sedes que atienden la especialidad; las que se omiten al editar quedan inactivas
+     * @param active             estado; se ignora en el alta (siempre activa) y, si se omite al editar, se mantiene
+     */
+<span class="fc" id="L67">    public record SpecialtyRequest(</span>
+            @NotBlank(message = &quot;Ingresa el nombre de la especialidad.&quot;)
+            @Size(max = 120, message = &quot;El nombre no puede superar los 120 caracteres.&quot;)
+            String name,
+
+            @Size(max = 1000, message = &quot;La descripción no puede superar los 1000 caracteres.&quot;)
+            String description,
+
+            @NotNull(message = &quot;Ingresa la duración de la cita en minutos.&quot;)
+            @Min(value = 5, message = &quot;La duración mínima de una cita es de 5 minutos.&quot;)
+            @Max(value = 240, message = &quot;La duración máxima de una cita es de 240 minutos.&quot;)
+            Integer appointmentMinutes,
+
+            @NotNull(message = &quot;Indica las sedes donde se atiende la especialidad.&quot;)
+            List&lt;Long&gt; locationIds,
+
+            Boolean active) {
+    }
+
+    /**
+     * Especialidad referida desde un médico.
+     *
+     * @param id   identificador
+     * @param name nombre
+     */
+<span class="fc" id="L92">    public record SpecialtyRef(Long id, String name) {</span>
+    }
+
+    /**
+     * Médico con su especialidad y estado.
+     *
+     * @param id                 identificador
+     * @param license            número de colegiatura (CMP), único
+     * @param specialistRegistry registro de especialista (RNE) o {@code null}
+     * @param firstNames         nombres
+     * @param lastNames          apellidos
+     * @param fullName           nombres y apellidos
+     * @param specialty          especialidad que atiende
+     * @param active             si atiende; los cupos de un médico inactivo no se muestran en el kiosko
+     */
+<span class="fc" id="L107">    public record DoctorDetail(Long id, String license, String specialistRegistry, String firstNames,</span>
+                               String lastNames, String fullName, SpecialtyRef specialty, boolean active) {
+    }
+
+    /**
+     * Alta o edición de un médico.
+     *
+     * @param license            número de colegiatura (CMP), único
+     * @param specialistRegistry registro de especialista (RNE), opcional
+     * @param firstNames         nombres
+     * @param lastNames          apellidos
+     * @param specialtyId        especialidad que atiende
+     * @param active             estado; se ignora en el alta (siempre activo) y, si se omite al editar, se mantiene
+     */
+<span class="fc" id="L121">    public record DoctorRequest(</span>
+            @NotBlank(message = &quot;Ingresa el número de colegiatura.&quot;)
+            @Size(max = 10, message = &quot;La colegiatura no puede superar los 10 caracteres.&quot;)
+            String license,
+
+            @Size(max = 10, message = &quot;El registro de especialista no puede superar los 10 caracteres.&quot;)
+            String specialistRegistry,
+
+            @NotBlank(message = &quot;Ingresa los nombres del médico.&quot;)
+            @Size(max = 100, message = &quot;Los nombres no pueden superar los 100 caracteres.&quot;)
+            String firstNames,
+
+            @NotBlank(message = &quot;Ingresa los apellidos del médico.&quot;)
+            @Size(max = 100, message = &quot;Los apellidos no pueden superar los 100 caracteres.&quot;)
+            String lastNames,
+
+            @NotNull(message = &quot;Selecciona la especialidad del médico.&quot;)
+            Long specialtyId,
+
+            Boolean active) {
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

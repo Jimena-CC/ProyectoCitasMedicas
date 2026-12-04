@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuditService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.audit</a> &gt; <span class="el_source">AuditService.java</span></div><h1>AuditService.java</h1><pre class="source lang-java linenums">package com.medicitas.api.audit;
+
+import com.medicitas.api.security.AppUser;
+import com.medicitas.api.security.CurrentUserService;
+import com.medicitas.api.security.SecurityProperties;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
+import java.time.Clock;
+import java.time.Instant;
+
+/**
+ * Escribe en {@code audit_log}. Resuelve por sí mismo el usuario autenticado (o ninguno si la llamada
+ * viene del kiosko) y la IP de la petición HTTP en curso, si la hay.
+ */
+@Service
+public class AuditService {
+
+    /** Cabecera que agregan los proxies con la IP original del cliente. */
+    static final String FORWARDED_FOR_HEADER = &quot;X-Forwarded-For&quot;;
+
+    private static final int MAX_IP_LENGTH = 45;
+
+    private final AuditLogRepository auditLogRepository;
+    private final CurrentUserService currentUserService;
+    private final boolean trustForwardedFor;
+    private final Clock clock;
+
+    public AuditService(AuditLogRepository auditLogRepository, CurrentUserService currentUserService,
+<span class="fc" id="L35">                        SecurityProperties properties, Clock clock) {</span>
+<span class="fc" id="L36">        this.auditLogRepository = auditLogRepository;</span>
+<span class="fc" id="L37">        this.currentUserService = currentUserService;</span>
+<span class="fc" id="L38">        this.trustForwardedFor = properties.audit().trustForwardedFor();</span>
+<span class="fc" id="L39">        this.clock = clock;</span>
+<span class="fc" id="L40">    }</span>
+
+    /**
+     * Registra una acción atribuida al usuario autenticado en la petición actual, o a nadie si es el kiosko.
+     * Participa en la transacción de negocio en curso: si esta se revierte, el registro también.
+     *
+     * @param action   acción realizada
+     * @param entityId id de la entidad afectada, si aplica
+     * @param detail   descripción legible de lo ocurrido
+     * @return el registro guardado
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public AuditLog record(AuditAction action, Long entityId, String detail) {
+<span class="fc" id="L53">        return record(currentUserService.current().orElse(null), action, entityId, detail);</span>
+    }
+
+    /**
+     * Registra una acción atribuida a un usuario conocido; útil cuando aún no hay sesión, como en el login.
+     *
+     * @param user     usuario responsable o {@code null} para el kiosko
+     * @param action   acción realizada
+     * @param entityId id de la entidad afectada, si aplica
+     * @param detail   descripción legible de lo ocurrido
+     * @return el registro guardado
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public AuditLog record(AppUser user, AuditAction action, Long entityId, String detail) {
+<span class="fc" id="L67">        return record(user, action.name(), action.entity(), entityId, detail);</span>
+    }
+
+    /**
+     * Registra una acción arbitraria; los demás métodos delegan aquí.
+     *
+     * @param user     usuario responsable o {@code null} para el kiosko
+     * @param action   nombre de la acción (máximo 60 caracteres)
+     * @param entity   entidad afectada (máximo 40 caracteres)
+     * @param entityId id de la entidad afectada, si aplica
+     * @param detail   descripción legible de lo ocurrido
+     * @return el registro guardado
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public AuditLog record(AppUser user, String action, String entity, Long entityId, String detail) {
+<span class="fc" id="L82">        AuditLog entry = new AuditLog(user, action, entity, entityId, detail, currentSourceIp(), Instant.now(clock));</span>
+<span class="fc" id="L83">        return auditLogRepository.save(entry);</span>
+    }
+
+    /**
+     * IP de origen de la petición HTTP en curso: la dirección remota de la conexión o, solo si
+     * {@code security.audit.trust-forwarded-for} está activo, la primera de {@code X-Forwarded-For}.
+     *
+     * @return la IP, o {@code null} fuera de una petición HTTP (tareas programadas, pruebas unitarias)
+     */
+    String currentSourceIp() {
+<span class="fc" id="L93">        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();</span>
+<span class="fc bfc" id="L94" title="All 2 branches covered.">        if (!(attributes instanceof ServletRequestAttributes servletAttributes)) {</span>
+<span class="fc" id="L95">            return null;</span>
+        }
+<span class="fc" id="L97">        HttpServletRequest request = servletAttributes.getRequest();</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">        String forwarded = trustForwardedFor ? request.getHeader(FORWARDED_FOR_HEADER) : null;</span>
+<span class="pc bpc" id="L99" title="1 of 4 branches missed.">        String ip = forwarded != null &amp;&amp; !forwarded.isBlank()</span>
+<span class="fc" id="L100">                ? forwarded.split(&quot;,&quot;)[0].trim()</span>
+<span class="fc" id="L101">                : request.getRemoteAddr();</span>
+<span class="pc bpc" id="L102" title="2 of 4 branches missed.">        if (ip == null || ip.isBlank()) {</span>
+<span class="nc" id="L103">            return null;</span>
+        }
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        return ip.length() &gt; MAX_IP_LENGTH ? ip.substring(0, MAX_IP_LENGTH) : ip;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

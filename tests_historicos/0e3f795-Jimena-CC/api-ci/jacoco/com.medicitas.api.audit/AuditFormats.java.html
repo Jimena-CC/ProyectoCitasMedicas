@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuditFormats.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.audit</a> &gt; <span class="el_source">AuditFormats.java</span></div><h1>AuditFormats.java</h1><pre class="source lang-java linenums">package com.medicitas.api.audit;
+
+import com.medicitas.api.patient.Patient;
+import com.medicitas.api.schedule.Slot;
+
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+
+/**
+ * Formatos legibles para el detalle de la auditoría: el administrador lo lee tal cual, así que no lleva IDs
+ * internos y las fechas van en {@code dd/MM/yyyy}.
+ */
+public final class AuditFormats {
+
+<span class="fc" id="L15">    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern(&quot;dd/MM/yyyy&quot;);</span>
+<span class="fc" id="L16">    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern(&quot;HH:mm&quot;);</span>
+
+    private AuditFormats() {
+    }
+
+    /**
+     * @param date fecha
+     * @return la fecha como {@code 21/10/2026}
+     */
+    public static String date(LocalDate date) {
+<span class="fc" id="L26">        return DATE.format(date);</span>
+    }
+
+    /**
+     * @param slot cupo con su médico cargado
+     * @return fecha, hora de inicio y médico, p. ej. {@code 21/10/2026 09:00, Mateo Prueba Rivas}
+     */
+    public static String slot(Slot slot) {
+<span class="fc" id="L34">        return date(slot.getDate()) + &quot; &quot; + TIME.format(slot.getStartTime()) + &quot;, &quot; + slot.getDoctor().getFullName();</span>
+    }
+
+    /**
+     * @param patient paciente
+     * @return nombre y documento, p. ej. {@code Lucía Paredes Quispe (DNI 45871236)}
+     */
+    public static String patient(Patient patient) {
+<span class="fc" id="L42">        return patient.getFullName() + &quot; (&quot; + patient.getDocumentType().name() + &quot; &quot; + patient.getDocumentNumber() + &quot;)&quot;;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

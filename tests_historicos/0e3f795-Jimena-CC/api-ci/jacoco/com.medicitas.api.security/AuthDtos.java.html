@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuthDtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.security</a> &gt; <span class="el_source">AuthDtos.java</span></div><h1>AuthDtos.java</h1><pre class="source lang-java linenums">package com.medicitas.api.security;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.medicitas.api.common.Formats;
+import jakarta.validation.constraints.NotBlank;
+
+import java.time.OffsetDateTime;
+
+/**
+ * Cuerpos JSON del inicio de sesión y del usuario autenticado.
+ */
+public final class AuthDtos {
+
+    private AuthDtos() {
+    }
+
+    /**
+     * Credenciales enviadas por el panel del personal.
+     *
+     * @param username nombre de usuario
+     * @param password contraseña en claro; solo viaja por HTTPS y nunca se guarda
+     */
+<span class="fc" id="L23">    public record LoginRequest(</span>
+            @NotBlank(message = &quot;Ingresa tu usuario.&quot;)
+            String username,
+
+            @NotBlank(message = &quot;Ingresa tu contraseña.&quot;)
+            String password) {
+    }
+
+    /**
+     * Resultado del inicio de sesión.
+     *
+     * @param token     JWT que el cliente envía en la cabecera {@code Authorization: Bearer &lt;token&gt;}
+     * @param expiresAt instante en que el token deja de ser válido
+     * @param user      datos del usuario autenticado
+     */
+<span class="fc" id="L38">    public record LoginResponse(</span>
+            String token,
+            @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = Formats.DATE_TIME) OffsetDateTime expiresAt,
+            UserInfo user) {
+    }
+
+    /**
+     * Datos públicos del usuario autenticado.
+     *
+     * @param id       identificador en {@code app_user}
+     * @param username nombre de usuario
+     * @param role     perfil
+     * @param fullName nombre para mostrar: el del médico vinculado o el nombre de usuario
+     * @param doctorId id del médico vinculado o {@code null}
+     */
+<span class="fc" id="L53">    public record UserInfo(Long id, String username, UserRole role, String fullName, Long doctorId) {</span>
+
+        /**
+         * Construye la vista pública a partir de la entidad.
+         *
+         * @param user usuario autenticado
+         * @return la vista sin datos sensibles
+         */
+        public static UserInfo from(AppUser user) {
+<span class="fc" id="L62">            return new UserInfo(user.getId(), user.getUsername(), user.getRole(), user.getDisplayName(),</span>
+<span class="fc" id="L63">                    user.getDoctorId());</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

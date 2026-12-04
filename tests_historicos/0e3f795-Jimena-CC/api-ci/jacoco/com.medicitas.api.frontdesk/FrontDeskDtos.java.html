@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FrontDeskDtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">api</a> &gt; <a href="index.source.html" class="el_package">com.medicitas.api.frontdesk</a> &gt; <span class="el_source">FrontDeskDtos.java</span></div><h1>FrontDeskDtos.java</h1><pre class="source lang-java linenums">package com.medicitas.api.frontdesk;
+
+import com.medicitas.api.patient.CoverageStatus;
+import com.medicitas.api.patient.PatientInsurance;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * Cuerpos propios del módulo de admisión. Las operaciones sobre pacientes y citas reutilizan los records
+ * de {@code PatientDtos} y {@code AppointmentDtos} del kiosko.
+ */
+public final class FrontDeskDtos {
+
+    private FrontDeskDtos() {
+    }
+
+    /**
+     * Anulación desde ventanilla: a diferencia del kiosko, el motivo es obligatorio (CU-016).
+     *
+     * @param reason motivo de la anulación
+     */
+<span class="fc" id="L25">    public record FrontDeskCancellationRequest(</span>
+            @NotBlank(message = &quot;Indica el motivo de la anulación.&quot;)
+            @Size(max = 200, message = &quot;El motivo no puede superar los 200 caracteres.&quot;)
+            String reason) {
+    }
+
+    /**
+     * Una cobertura del paciente con el resultado de su validación.
+     *
+     * @param patientInsuranceId id de la cobertura, el que se envía como {@code patientInsuranceId} al reservar
+     * @param insurer            aseguradora
+     * @param plan               plan
+     * @param policyNumber       número de póliza, si se registró
+     * @param coverageStatus     estado registrado de la cobertura
+     * @param validUntil         fecha de vencimiento, o nulo si no vence
+     * @param valid              {@code true} solo si está activa y vigente a la fecha de hoy
+     */
+<span class="fc" id="L42">    public record CoverageValidation(Long patientInsuranceId, String insurer, String plan, String policyNumber,</span>
+                                     CoverageStatus coverageStatus, LocalDate validUntil, boolean valid) {
+
+        static CoverageValidation of(PatientInsurance insurance, LocalDate today) {
+<span class="fc" id="L46">            return new CoverageValidation(insurance.getId(), insurance.getPlan().getInsurer().getName(),</span>
+<span class="fc" id="L47">                    insurance.getPlan().getName(), insurance.getPolicyNumber(), insurance.getCoverageStatus(),</span>
+<span class="fc" id="L48">                    insurance.getValidUntil(), insurance.isActiveOn(today));</span>
+        }
+    }
+
+    /**
+     * Resultado de validar la aseguradora de un paciente (RF-24, CU-014).
+     *
+     * @param patientId paciente validado
+     * @param valid     {@code true} si tiene al menos una cobertura activa y vigente
+     * @param message   explicación para ventanilla, en español
+     * @param coverages todas las coberturas registradas, vigentes primero
+     */
+<span class="fc" id="L60">    public record InsuranceValidationResponse(Long patientId, boolean valid, String message,</span>
+                                              List&lt;CoverageValidation&gt; coverages) {
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>
