@@ -3,7 +3,7 @@ name: API CI/CD & Docker Build
 on:
   push:
     branches: [main, develop]
-    paths:
+    paths: &paths
       - "api/**"
       - "services/**"
       - "contracts/**"
@@ -13,22 +13,31 @@ on:
       - ".github/workflows/api-ci-cd.yml"
       - "web/**"
       - "infrastructure/**"
-      - "docker-compose.yml"
   pull_request:
     branches: [main, develop]
-    paths:
-      - "api/**"
-      - "services/**"
-      - "contracts/**"
-      - "scripts/**"
-      - "tests/**"
-      - "docker-compose*.yml"
-      - ".github/workflows/api-ci.yml"
-      - "web/**"
-      - "infrastructure/**"
-      - "docker-compose.yml"
+    paths: *paths
+
+# Cancela ejecuciones viejas de la misma rama para no gastar descargas de más
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Reintentos de red de Maven y sin barras de progreso en los logs
+  MAVEN_OPTS: >-
+    -Dmaven.wagon.http.retryHandler.count=5
+    -Dmaven.wagon.http.retryHandler.requestSentEnabled=true
+    -Dmaven.wagon.httpconnectionManager.ttlSeconds=120
+    -Dhttp.keepAlive=false
+    -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn
+  # Rutas de los pom que definen la caché de dependencias
+  POM_CACHE: |
+    api/pom.xml
+    services/reporting-service/pom.xml
+    services/notification-service/pom.xml
 
 jobs:
+  # 1) Compila y prueba la API UNA sola vez y comparte el JAR
   test-api:
     name: Compilar y Probar API
     runs-on: ubuntu-latest
@@ -43,12 +52,67 @@ jobs:
           java-version: "21"
           distribution: "temurin"
           cache: "maven"
-          cache-dependency-path: api/pom.xml # <--- Clave para que funcione la caché en subdirectorios
+          cache-dependency-path: |
+            api/pom.xml
+            services/reporting-service/pom.xml
+            services/notification-service/pom.xml
 
-      - name: Ejecutar Pruebas Unitarias y empaquetar JAR
+      - name: Ejecutar pruebas unitarias y empaquetar JAR (con reintentos)
         working-directory: ./api
-        run: mvn clean package -DskipTests=false # 'package' genera el JAR necesario para Docker
+        run: |
+          for attempt in 1 2 3; do
+            mvn -B clean package -DskipTests=false && exit 0
+            echo "::warning::Intento $attempt falló (posible 429). Reintentando..."
+            sleep $((attempt * 30))
+          done
+          exit 1
 
+      - name: Subir JAR como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-jar
+          path: api/target/*.jar
+          if-no-files-found: error
+          retention-days: 1
+
+  # 2) Servicios independientes en paralelo, cada uno con su caché
+  test-services:
+    name: Probar ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: reporting-service
+            goal: test
+          - service: notification-service
+            goal: verify
+
+    steps:
+      - name: Checkout del código
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: "maven"
+          cache-dependency-path: |
+            api/pom.xml
+            services/reporting-service/pom.xml
+            services/notification-service/pom.xml
+
+      - name: Probar ${{ matrix.service }} (con reintentos)
+        run: |
+          for attempt in 1 2 3; do
+            mvn -B -f services/${{ matrix.service }}/pom.xml ${{ matrix.goal }} && exit 0
+            echo "::warning::Intento $attempt falló (posible 429). Reintentando..."
+            sleep $((attempt * 30))
+          done
+          exit 1
+
+  # 3) Valida la imagen Docker reutilizando el JAR (sin volver a correr Maven)
   docker-check:
     name: Validar Imagen Docker de la API
     needs: test-api
@@ -58,34 +122,19 @@ jobs:
       - name: Checkout del código
         uses: actions/checkout@v4
 
-      # Opcional pero recomendado: Si el Dockerfile necesita el JAR compilado,
-      # idealmente se compila en el job anterior y se pasa mediante artifact,
-      # o se asegura que Maven corra antes del build de Docker.
-      - name: Configurar Java 21 (para compilar JAR previo al Docker build)
-        uses: actions/setup-java@v4
+      - name: Descargar JAR de la API
+        uses: actions/download-artifact@v4
         with:
-          java-version: "21"
-          distribution: "temurin"
-          cache: "maven"
-          cache-dependency-path: api/pom.xml
-
-      - name: Compilar JAR para Docker
-        working-directory: ./api
-        run: mvn package -DskipTests
-
-      - name: Probar Reporting independiente
-        run: mvn -B -f services/reporting-service/pom.xml test
-
-      - name: Probar Notification independiente
-        run: mvn -B -f services/notification-service/pom.xml verify
+          name: api-jar
+          path: api/target
 
       - name: Construir Imagen Docker
-        run: |
-          docker build -t citas-medicas-api:latest ./api
+        run: docker build -t citas-medicas-api:latest ./api
 
+  # 4) Integración real, también reutilizando el JAR
   integration-test:
     name: Prueba de Integración Real (Docker Compose + Flyway)
-    needs: docker-check
+    needs: [docker-check, test-services]
     runs-on: ubuntu-latest
     env:
       POSTGRES_PASSWORD: ci-postgres-local
@@ -99,21 +148,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configurar Java 21
-        uses: actions/setup-java@v4
+      - name: Descargar JAR de la API
+        uses: actions/download-artifact@v4
         with:
-          java-version: "21"
-          distribution: "temurin"
-          cache: "maven"
-          cache-dependency-path: api/pom.xml
-
-      - name: Compilar JAR localmente para Docker Compose
-        working-directory: ./api
-        run: mvn package -DskipTests
+          name: api-jar
+          path: api/target
 
       - name: Levantar API + Postgres
-        env:
-          SECURITY_JWT_SECRET: ci-clave-de-prueba-solo-para-integracion-2026
         run: docker compose up -d --build --wait --wait-timeout 300
 
       - name: Verificar que la API responde (healthcheck real)
