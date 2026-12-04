@@ -1,0 +1,73 @@
+name: Notification Service CI
+
+on:
+  push:
+    branches: [ main, develop ]
+    paths:
+      - 'notification-service/**'
+      - '.github/workflows/notification-service-ci.yml'
+  pull_request:
+    branches: [ main, develop ]
+    paths:
+      - 'notification-service/**'
+      - '.github/workflows/notification-service-ci.yml'
+
+concurrency:
+  group: notification-service-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-notification:
+    name: Verificar y Compilar Notification Service
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: notification-service
+
+    steps:
+      - name: Checkout del código
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: notification-service/pom.xml
+
+      - name: Compilar y ejecutar pruebas
+        run: mvn -B -ntp verify
+
+      - name: Resumen de cobertura
+        if: always()
+        run: |
+          CSV=target/site/jacoco/jacoco.csv
+          if [ -f "$CSV" ]; then
+            awk -F, 'NR>1 {m+=$4; c+=$5} END {
+              t=m+c; p=(t>0)?c*100/t:0;
+              printf "## Cobertura JaCoCo (notification-service)\n\n- Instrucciones cubiertas: %d de %d\n- Cobertura: **%.1f%%**\n", c, t, p
+            }' "$CSV" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No se generó reporte de cobertura." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Subir reportes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reportes-notification-service-${{ github.run_number }}
+          path: |
+            notification-service/target/surefire-reports/
+            notification-service/target/site/jacoco/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Subir JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: notification-worker-jar-${{ github.run_number }}
+          path: notification-service/target/notification-worker.jar
+          retention-days: 7
